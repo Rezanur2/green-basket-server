@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { productRouter } from '../modules/product/product.route.ts';
+import { paymentRouter } from '../modules/payment/payment.route.ts';
 
 const router = Router();
 const moduleRoutes = [
@@ -7,6 +8,10 @@ const moduleRoutes = [
     path: '/products',
     route: productRouter,
   },
+  {
+    path: '/payments',
+    route: paymentRouter,
+  }
 ];
 
 moduleRoutes.forEach((route) => {
