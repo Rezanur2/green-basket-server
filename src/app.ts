@@ -1,4 +1,4 @@
-import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import router from './routes/index.ts';
 import globalErrorHandler from './middleware/globalErrorHandler.ts';
 
