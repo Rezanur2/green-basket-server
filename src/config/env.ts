@@ -8,6 +8,6 @@ if (!mongoUri) {
 
 export const env = {
     mongodbUri: mongoUri,
-    mongodbDbName: process.env.MONGODB_DB_NAME || "greenbasket",
+    mongodbDbName: process.env.MONGODB_DB_NAME || "greenbasketDB",
     port: Number(process.env.PORT || 5000),
 };

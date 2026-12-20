@@ -1,11 +1,10 @@
 import type { ObjectId } from "mongodb";
+import { db } from "../../config/db.ts";
 
 export interface Product {
     _id?: ObjectId;
-    storeId: string;
-    // storeId: ObjectId;
-    categoryId: string;
-    // categoryId: ObjectId;
+    storeId: ObjectId;
+    categoryId: ObjectId;
     name: string;
     description: string;
     unit: string;
@@ -16,8 +15,8 @@ export interface Product {
     effectivePriceMinor: number;
     isFeatured: boolean;
     isDeleted: boolean;
-    createdAt: string;
-    // createdAt: Date;
-    updatedAt: string;
-    // updatedAt: Date;
+    createdAt: Date;
+    updatedAt: Date;
 }
+
+export const productCollection = db.collection<Product>('products')
