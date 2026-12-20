@@ -1,7 +1,13 @@
-import { Router, type IRouter } from 'express';
+import { Router } from 'express';
+import { productRouter } from '../modules/product/product.route.ts';
 
-const router: IRouter = Router();
-const moduleRoutes: { path: string; route: IRouter }[] = [];
+const router = Router();
+const moduleRoutes = [
+  {
+    path: '/products',
+    route: productRouter,
+  },
+];
 
 moduleRoutes.forEach((route) => {
   router.use(route.path, route.route);
