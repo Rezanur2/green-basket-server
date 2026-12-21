@@ -1,7 +1,7 @@
 import { MongoClient } from 'mongodb';
 import { env } from './env.ts';
 
-const client = new MongoClient(env.mongodbUri);
+export const client = new MongoClient(env.mongodbUri);
 
 export const db = client.db(env.mongodbDbName);
 
