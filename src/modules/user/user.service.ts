@@ -1,0 +1,194 @@
+import { ObjectId, type Filter } from "mongodb";
+import {
+    userCollection,
+    type PublicUser,
+    type UserListMeta,
+    type UserRecord,
+    type UserRole,
+} from "./user.model.ts";
+
+export class UserServiceError extends Error {
+    statusCode: number;
+
+    constructor(statusCode: number, message: string) {
+        super(message);
+        this.statusCode = statusCode;
+    }
+}
+
+const USER_PROJECTION = {
+    name: 1,
+    email: 1,
+    image: 1,
+    role: 1,
+    managerStatus: 1,
+    assignedStoreId: 1,
+} as const;
+
+function toPublicUser(user: UserRecord): PublicUser {
+    return {
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        image: user.image ?? null,
+        role: user.role ?? "CUSTOMER",
+        managerStatus: user.managerStatus ?? null,
+        assignedStoreId: user.assignedStoreId
+            ? user.assignedStoreId.toString()
+            : null,
+    };
+}
+
+function escapeRegex(value: string) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+interface LoadUsersQuery {
+    search?: string;
+    role?: UserRole;
+    page: number;
+    limit: number;
+}
+
+const loadAllUsers = async (
+    query: LoadUsersQuery,
+): Promise<{ users: PublicUser[]; meta: UserListMeta }> => {
+    const filter: Filter<UserRecord> = {};
+
+    if (query.role === "CUSTOMER") {
+        filter.$or = [
+            { role: "CUSTOMER" },
+            { role: { $exists: false } },
+        ];
+    } else if (query.role) {
+        filter.role = query.role;
+    }
+
+    const search = query.search?.trim();
+    if (search) {
+        const pattern = new RegExp(escapeRegex(search), "i");
+        const searchCondition: Filter<UserRecord> = {
+            $or: [{ name: pattern }, { email: pattern }],
+        };
+
+        if (filter.$or) {
+            filter.$and = [{ $or: filter.$or }, searchCondition];
+            delete filter.$or;
+        } else {
+            filter.$or = searchCondition.$or;
+        }
+    }
+
+    const skip = (query.page - 1) * query.limit;
+
+    const [users, total, customers, managers, admins] = await Promise.all([
+        userCollection
+            .find(filter, { projection: USER_PROJECTION })
+            .collation({ locale: "en", strength: 2 })
+            .sort({ name: 1, email: 1, _id: 1 })
+            .skip(skip)
+            .limit(query.limit)
+            .toArray(),
+        userCollection.countDocuments(filter),
+        userCollection.countDocuments({
+            $or: [{ role: "CUSTOMER" }, { role: { $exists: false } }],
+        }),
+        userCollection.countDocuments({ role: "MANAGER" }),
+        userCollection.countDocuments({ role: "ADMIN" }),
+    ]);
+
+    return {
+        users: users.map(toPublicUser),
+        meta: {
+            page: query.page,
+            limit: query.limit,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / query.limit)),
+            counts: {
+                customers,
+                managers,
+                admins,
+            },
+        },
+    };
+};
+
+const updateUserRole = async (
+    targetUserId: string,
+    nextRole: "CUSTOMER" | "MANAGER",
+    actingAdminId: string,
+): Promise<PublicUser> => {
+    if (!ObjectId.isValid(targetUserId)) {
+        throw new UserServiceError(400, "Invalid user ID.");
+    }
+
+    if (targetUserId === actingAdminId) {
+        throw new UserServiceError(403, "You cannot change your own role.");
+    }
+
+    const targetObjectId = new ObjectId(targetUserId);
+    const existingUser = await userCollection.findOne(
+        { _id: targetObjectId },
+        { projection: USER_PROJECTION },
+    );
+
+    if (!existingUser) {
+        throw new UserServiceError(404, "User not found.");
+    }
+
+    const currentRole = existingUser.role ?? "CUSTOMER";
+
+    if (currentRole === "ADMIN") {
+        throw new UserServiceError(
+            403,
+            "Existing ADMIN accounts cannot be modified.",
+        );
+    }
+
+    if (currentRole === nextRole) {
+        return toPublicUser(existingUser);
+    }
+
+    if (
+        currentRole === "MANAGER" &&
+        nextRole === "CUSTOMER" &&
+        existingUser.assignedStoreId
+    ) {
+        throw new UserServiceError(
+            409,
+            "Unassign this Store Manager from their store before changing role to CUSTOMER.",
+        );
+    }
+
+    const updateFields =
+        nextRole === "MANAGER"
+            ? {
+                  role: "MANAGER" as const,
+                  managerStatus: "PENDING" as const,
+                  assignedStoreId: null,
+                  updatedAt: new Date(),
+              }
+            : {
+                  role: "CUSTOMER" as const,
+                  managerStatus: null,
+                  assignedStoreId: null,
+                  updatedAt: new Date(),
+              };
+
+    const updatedUser = await userCollection.findOneAndUpdate(
+        { _id: targetObjectId },
+        { $set: updateFields },
+        { returnDocument: "after", projection: USER_PROJECTION },
+    );
+
+    if (!updatedUser) {
+        throw new UserServiceError(404, "User not found.");
+    }
+
+    return toPublicUser(updatedUser);
+};
+
+export default {
+    loadAllUsers,
+    updateUserRole,
+};
