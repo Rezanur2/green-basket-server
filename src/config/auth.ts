@@ -4,7 +4,10 @@ import { client, db } from "./db.ts";
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+const betterAuthUrl = process.env.BETTER_AUTH_URL;
+
 export const auth = betterAuth({
+    baseURL: betterAuthUrl,
     emailAndPassword: {
         enabled: true,
         minPasswordLength: 6,
