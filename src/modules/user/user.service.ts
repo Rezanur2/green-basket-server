@@ -45,6 +45,7 @@ function escapeRegex(value: string) {
 
 interface LoadUsersQuery {
     search?: string;
+    sort?: "asc" | "desc";
     role?: UserRole;
     page: number;
     limit: number;
@@ -79,13 +80,14 @@ const loadAllUsers = async (
         }
     }
 
+    const direction = query.sort === "desc" ? -1 : 1;
     const skip = (query.page - 1) * query.limit;
 
     const [users, total, customers, managers, admins] = await Promise.all([
         userCollection
             .find(filter, { projection: USER_PROJECTION })
             .collation({ locale: "en", strength: 2 })
-            .sort({ name: 1, email: 1, _id: 1 })
+            .sort({ name: direction, email: direction, _id: direction })
             .skip(skip)
             .limit(query.limit)
             .toArray(),

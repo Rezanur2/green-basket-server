@@ -36,6 +36,7 @@ const getAllUsers = async (req: Request, res: Response, next: NextFunction) => {
 
         const result = await userService.loadAllUsers({
             search,
+            sort: req.query.sort === "desc" ? "desc" : "asc",
             role,
             page,
             limit,
