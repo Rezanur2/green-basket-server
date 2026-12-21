@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { client, db } from "./db.ts";
 
@@ -22,4 +23,63 @@ export const auth = betterAuth({
     database: mongodbAdapter(db, {
         client,
     }),
+    user: {
+        additionalFields: {
+            role: {
+                type: "string",
+                required: false,
+                defaultValue: "CUSTOMER",
+                input: true,
+            },
+            managerStatus: {
+                type: "string",
+                required: false,
+                defaultValue: null,
+                input: false,
+            },
+        },
+    },
+    hooks: {
+        before: createAuthMiddleware(async (ctx) => {
+            const body = ctx.body;
+            if (!body || typeof body !== "object") {
+                return;
+            }
+
+            if (ctx.path === "/sign-up/email" && "role" in body) {
+                if (body.role !== "CUSTOMER" && body.role !== "MANAGER") {
+                    throw new APIError("BAD_REQUEST", {
+                        message: "Only CUSTOMER or MANAGER roles are allowed during registration.",
+                    });
+                }
+            }
+
+            if (ctx.path === "/update-user") {
+                if ("role" in body || "managerStatus" in body) {
+                    throw new APIError("FORBIDDEN", {
+                        message: "You cannot modify role or manager status.",
+                    });
+                }
+            }
+        }),
+    },
+    databaseHooks: {
+        user: {
+            create: {
+                before: async (user, ctx) => {
+                    const isEmailSignup = ctx?.path === "/sign-up/email";
+                    const role =
+                        isEmailSignup && user.role === "MANAGER" ? "MANAGER" : "CUSTOMER";
+
+                    return {
+                        data: {
+                            ...user,
+                            role,
+                            managerStatus: role === "MANAGER" ? "PENDING" : null,
+                        },
+                    };
+                },
+            },
+        },
+    },
 });
