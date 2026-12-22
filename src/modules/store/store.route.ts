@@ -4,6 +4,12 @@ import { StoreController } from "./store.controller.ts";
 
 export const storeRouter = Router();
 
+storeRouter.get(
+    "/",
+    requireAuth,
+    requireRole("ADMIN"),
+    StoreController.getAdminStores,
+);
 storeRouter.post(
     "/",
     requireAuth,

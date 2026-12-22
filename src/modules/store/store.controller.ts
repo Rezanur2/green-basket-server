@@ -119,6 +119,61 @@ const createStore = async (
     }
 };
 
+const getAdminStores = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const search =
+            typeof req.query.search === "string" ? req.query.search : undefined;
+        const rawIsActive =
+            typeof req.query.isActive === "string"
+                ? req.query.isActive.trim().toLowerCase()
+                : "";
+
+        let isActive: boolean | undefined;
+        if (rawIsActive && rawIsActive !== "all") {
+            if (rawIsActive === "true") {
+                isActive = true;
+            } else if (rawIsActive === "false") {
+                isActive = false;
+            } else {
+                res.status(400).json({
+                    success: false,
+                    message: "Invalid isActive filter.",
+                });
+                return;
+            }
+        }
+
+        const rawPage = Number(req.query.page ?? 1);
+        const rawLimit = Number(req.query.limit ?? 8);
+        const page =
+            Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+        const limit =
+            Number.isInteger(rawLimit) && rawLimit >= 1
+                ? Math.min(rawLimit, 100)
+                : 8;
+
+        const result = await storeService.loadAdminStores({
+            search,
+            isActive,
+            page,
+            limit,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: result.stores,
+            meta: result.meta,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const StoreController = {
+    getAdminStores,
     createStore,
 };

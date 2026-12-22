@@ -37,5 +37,17 @@ export interface CreateStoreInput {
     phone: string;
 }
 
+export interface StoreListMeta {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    counts: {
+        total: number;
+        active: number;
+        inactive: number;
+    };
+}
+
 export const storeCollection =
     db.collection<Omit<StoreRecord, "_id">>("stores");

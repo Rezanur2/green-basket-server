@@ -1,7 +1,8 @@
-import { MongoServerError, ObjectId } from "mongodb";
+import { MongoServerError, ObjectId, type Filter } from "mongodb";
 import {
     storeCollection,
     type CreateStoreInput,
+    type StoreListMeta,
     type StoreRecord,
     type StoreResponse,
 } from "./store.model.ts";
@@ -111,6 +112,66 @@ const createStore = async (
     );
 };
 
+function escapeRegex(value: string) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+interface LoadStoresQuery {
+    search?: string;
+    isActive?: boolean;
+    page: number;
+    limit: number;
+}
+
+const loadAdminStores = async (
+    query: LoadStoresQuery,
+): Promise<{ stores: StoreResponse[]; meta: StoreListMeta }> => {
+    const filter: Filter<Omit<StoreRecord, "_id">> = {};
+
+    if (typeof query.isActive === "boolean") {
+        filter.isActive = query.isActive;
+    }
+
+    const search = query.search?.trim();
+    if (search) {
+        const pattern = new RegExp(escapeRegex(search), "i");
+        filter.$or = [{ name: pattern }, { slug: pattern }, { address: pattern }];
+    }
+
+    const skip = (query.page - 1) * query.limit;
+
+    const [stores, filteredTotal, totalStores, activeStores] =
+        await Promise.all([
+            storeCollection
+                .find(filter)
+                .sort({ createdAt: -1, _id: -1 })
+                .skip(skip)
+                .limit(query.limit)
+                .toArray(),
+            storeCollection.countDocuments(filter),
+            storeCollection.countDocuments({}),
+            storeCollection.countDocuments({ isActive: true }),
+        ]);
+
+    const inactiveStores = totalStores - activeStores;
+
+    return {
+        stores: stores.map(toStoreResponse),
+        meta: {
+            page: query.page,
+            limit: query.limit,
+            total: filteredTotal,
+            totalPages: Math.max(1, Math.ceil(filteredTotal / query.limit)),
+            counts: {
+                total: totalStores,
+                active: activeStores,
+                inactive: inactiveStores,
+            },
+        },
+    };
+};
+
 export default {
+    loadAdminStores,
     createStore,
 };
