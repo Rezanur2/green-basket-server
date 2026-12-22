@@ -9,6 +9,7 @@ export async function connectToMongoDB() {
     try {
         await client.connect();
         await db.command({ ping: 1 });
+        await db.collection("stores").createIndex({ slug: 1 }, { unique: true });
         console.log("You successfully connected to MongoDB!");
         return client;
     } catch (err) {

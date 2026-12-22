@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { productRouter } from '../modules/product/product.route.ts';
 import { paymentRouter } from '../modules/payment/payment.route.ts';
+import { storeRouter } from '../modules/store/store.route.ts';
 import { userRouter } from '../modules/user/user.route.ts';
 
 const router = Router();
@@ -12,6 +13,10 @@ const moduleRoutes = [
   {
     path: '/payments',
     route: paymentRouter,
+  },
+  {
+    path: '/admin/stores',
+    route: storeRouter,
   },
   {
     path: '/admin/users',
