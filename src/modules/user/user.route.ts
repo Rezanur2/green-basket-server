@@ -3,6 +3,9 @@ import { requireAuth, requireRole } from "../../middleware/auth.ts";
 import { UserController } from "./user.controller.ts";
 
 export const userRouter = Router();
+export const meRouter = Router();
+
+meRouter.get("/me", requireAuth, UserController.getMe);
 
 userRouter.get("/", requireAuth, requireRole("ADMIN"), UserController.getAllUsers);
 userRouter.patch(

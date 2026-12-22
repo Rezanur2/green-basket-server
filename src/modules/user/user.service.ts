@@ -1,4 +1,5 @@
 import { ObjectId, type Filter } from "mongodb";
+import { storeCollection } from "../store/store.model.ts";
 import {
     userCollection,
     type PublicUser,
@@ -190,7 +191,54 @@ const updateUserRole = async (
     return toPublicUser(updatedUser);
 };
 
+const getMyProfile = async (userId: string) => {
+    if (!ObjectId.isValid(userId)) {
+        throw new UserServiceError(401, "Unauthorized");
+    }
+
+    const user = await userCollection.findOne(
+        { _id: new ObjectId(userId) },
+        { projection: USER_PROJECTION },
+    );
+
+    if (!user) {
+        throw new UserServiceError(404, "User not found.");
+    }
+
+    const publicUser = toPublicUser(user);
+    let assignedStore: {
+        id: string;
+        name: string;
+        slug: string;
+        isActive: boolean;
+    } | null = null;
+
+    if (
+        publicUser.assignedStoreId &&
+        ObjectId.isValid(publicUser.assignedStoreId)
+    ) {
+        const store = await storeCollection.findOne(
+            { _id: new ObjectId(publicUser.assignedStoreId) },
+            { projection: { name: 1, slug: 1, isActive: 1 } },
+        );
+        if (store) {
+            assignedStore = {
+                id: store._id.toString(),
+                name: store.name,
+                slug: store.slug,
+                isActive: store.isActive,
+            };
+        }
+    }
+
+    return {
+        ...publicUser,
+        assignedStore,
+    };
+};
+
 export default {
     loadAllUsers,
     updateUserRole,
+    getMyProfile,
 };

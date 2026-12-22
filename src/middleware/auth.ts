@@ -70,3 +70,67 @@ export function requireRole(...allowedRoles: string[]) {
         next();
     };
 }
+
+export async function requireActiveManager(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) {
+    try {
+        const user = res.locals.user;
+        if (!user || user.role !== "MANAGER") {
+            res.status(403).json({
+                success: false,
+                message: "Forbidden",
+            });
+            return;
+        }
+
+        if (user.managerStatus === "DEACTIVATED") {
+            res.status(403).json({
+                success: false,
+                message: "Your Store Manager account has been deactivated.",
+            });
+            return;
+        }
+
+        if (user.managerStatus !== "ACTIVE") {
+            res.status(403).json({
+                success: false,
+                message:
+                    "Your Store Manager account is awaiting administrator approval.",
+            });
+            return;
+        }
+
+        const assignedStoreId = user.assignedStoreId
+            ? String(user.assignedStoreId)
+            : "";
+
+        if (!ObjectId.isValid(assignedStoreId)) {
+            res.status(403).json({
+                success: false,
+                message: "No store is assigned to your account.",
+            });
+            return;
+        }
+
+        const store = await db.collection("stores").findOne(
+            { _id: new ObjectId(assignedStoreId) },
+            { projection: { isActive: 1 } },
+        );
+
+        if (!store || !store.isActive) {
+            res.status(403).json({
+                success: false,
+                message: "Your assigned store is currently inactive.",
+            });
+            return;
+        }
+
+        res.locals.assignedStoreId = store._id;
+        next();
+    } catch (error) {
+        next(error);
+    }
+}

@@ -37,6 +37,12 @@ export const auth = betterAuth({
                 defaultValue: null,
                 input: false,
             },
+            assignedStoreId: {
+                type: "string",
+                required: false,
+                defaultValue: null,
+                input: false,
+            },
         },
     },
     hooks: {
@@ -55,9 +61,14 @@ export const auth = betterAuth({
             }
 
             if (ctx.path === "/update-user") {
-                if ("role" in body || "managerStatus" in body) {
+                if (
+                    "role" in body ||
+                    "managerStatus" in body ||
+                    "assignedStoreId" in body
+                ) {
                     throw new APIError("FORBIDDEN", {
-                        message: "You cannot modify role or manager status.",
+                        message:
+                            "You cannot modify role, manager status, or assigned store.",
                     });
                 }
             }
