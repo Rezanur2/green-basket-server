@@ -37,6 +37,15 @@ export interface CreateStoreInput {
     phone: string;
 }
 
+export interface UpdateStoreInput {
+    name?: string;
+    logoUrl?: string;
+    description?: string;
+    address?: string;
+    phone?: string;
+    isActive?: boolean;
+}
+
 export interface StoreListMeta {
     page: number;
     limit: number;

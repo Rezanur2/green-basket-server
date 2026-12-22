@@ -5,6 +5,7 @@ import {
     type StoreListMeta,
     type StoreRecord,
     type StoreResponse,
+    type UpdateStoreInput,
 } from "./store.model.ts";
 
 export class StoreServiceError extends Error {
@@ -171,7 +172,42 @@ const loadAdminStores = async (
     };
 };
 
+const updateStore = async (
+    storeId: string,
+    input: UpdateStoreInput,
+): Promise<StoreResponse> => {
+    if (!ObjectId.isValid(storeId)) {
+        throw new StoreServiceError(400, "Invalid store ID.");
+    }
+
+    const updateFields: Partial<Omit<StoreRecord, "_id">> = {
+        updatedAt: new Date(),
+    };
+
+    if (input.name !== undefined) updateFields.name = input.name;
+    if (input.logoUrl !== undefined) updateFields.logoUrl = input.logoUrl;
+    if (input.description !== undefined) {
+        updateFields.description = input.description;
+    }
+    if (input.address !== undefined) updateFields.address = input.address;
+    if (input.phone !== undefined) updateFields.phone = input.phone;
+    if (input.isActive !== undefined) updateFields.isActive = input.isActive;
+
+    const updatedStore = await storeCollection.findOneAndUpdate(
+        { _id: new ObjectId(storeId) },
+        { $set: updateFields },
+        { returnDocument: "after" },
+    );
+
+    if (!updatedStore) {
+        throw new StoreServiceError(404, "Store not found.");
+    }
+
+    return toStoreResponse(updatedStore);
+};
+
 export default {
     loadAdminStores,
     createStore,
+    updateStore,
 };

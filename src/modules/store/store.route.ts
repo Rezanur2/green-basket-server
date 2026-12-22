@@ -16,3 +16,9 @@ storeRouter.post(
     requireRole("ADMIN"),
     StoreController.createStore,
 );
+storeRouter.patch(
+    "/:id",
+    requireAuth,
+    requireRole("ADMIN"),
+    StoreController.updateStore,
+);
