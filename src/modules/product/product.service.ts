@@ -1,4 +1,4 @@
-import { ObjectId, type Filter } from "mongodb";
+import { ObjectId, type ClientSession, type Filter } from "mongodb";
 import { client } from "../../config/db.ts";
 import { categoryCollection } from "../category/category.model.ts";
 import {
@@ -11,6 +11,7 @@ import {
     type ProductRecord,
     type ProductResponse,
     type StockAvailability,
+    type UpdateProductInput,
 } from "./product.model.ts";
 
 const ALLOWED_IMAGE_HOSTS = new Set(["i.ibb.co", "i.ibb.co.com"]);
@@ -33,6 +34,7 @@ function toProductInfo(product: ProductRecord): ProductInfo {
         description: product.description,
         unit: product.unit,
         imageUrl: product.imageUrl,
+        additionalImages: product.additionalImages ?? [],
         priceMinor: product.priceMinor,
         discountPriceMinor: product.discountPriceMinor,
         effectivePriceMinor: product.effectivePriceMinor,
@@ -97,6 +99,73 @@ function parseImgbbUrl(value: unknown): string {
     }
 
     return trimmed;
+}
+
+function parseAdditionalImages(value: unknown): string[] {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) {
+        throw new ProductServiceError(
+            400,
+            "additionalImages must be an array of image URLs.",
+        );
+    }
+    if (value.length > 3) {
+        throw new ProductServiceError(
+            400,
+            "You can add up to 3 additional product images.",
+        );
+    }
+    return value.map((item) => parseImgbbUrl(item));
+}
+
+function validateUniqueImages(imageUrl: string, additionalImages: string[]) {
+    const allImages = [imageUrl, ...additionalImages];
+    if (new Set(allImages).size !== allImages.length) {
+        throw new ProductServiceError(
+            400,
+            "Duplicate product image URLs are not allowed.",
+        );
+    }
+}
+
+function parseCategoryId(value: unknown, message = "Valid categoryId is required."): ObjectId {
+    if (typeof value !== "string" || !ObjectId.isValid(value)) {
+        throw new ProductServiceError(400, message);
+    }
+    return new ObjectId(value);
+}
+
+function parsePriceMinor(value: unknown): number {
+    if (!Number.isSafeInteger(value) || (value as number) <= 0) {
+        throw new ProductServiceError(400, "priceMinor must be a positive integer.");
+    }
+    return value as number;
+}
+
+function parseDiscountPriceMinor(
+    value: unknown,
+    priceMinor: number,
+): number | null {
+    const discountPriceMinor = value ?? null;
+    if (
+        discountPriceMinor !== null &&
+        (!Number.isSafeInteger(discountPriceMinor) ||
+            (discountPriceMinor as number) <= 0 ||
+            (discountPriceMinor as number) >= priceMinor)
+    ) {
+        throw new ProductServiceError(
+            400,
+            "discountPriceMinor must be a positive integer lower than priceMinor.",
+        );
+    }
+    return discountPriceMinor as number | null;
+}
+
+function parseStock(value: unknown): number {
+    if (!Number.isSafeInteger(value) || (value as number) < 0) {
+        throw new ProductServiceError(400, "stock must be a non-negative integer.");
+    }
+    return value as number;
 }
 
 function getAvailability(stock: number): StockAvailability {
@@ -255,43 +324,20 @@ const createManagerProduct = async (
         throw new ProductServiceError(401, "Unauthorized");
     }
 
-    if (typeof input.categoryId !== "string" || !ObjectId.isValid(input.categoryId)) {
-        throw new ProductServiceError(400, "Valid categoryId is required.");
-    }
-
+    const categoryObjectId = parseCategoryId(input.categoryId);
     const name = parseRequiredText(input.name, "Product name", 2, 120);
     const description = parseRequiredText(input.description, "Description", 1, 2000);
     const unit = parseRequiredText(input.unit, "Unit", 1, 40);
     const imageUrl = parseImgbbUrl(input.imageUrl);
+    const additionalImages = parseAdditionalImages(input.additionalImages);
+    validateUniqueImages(imageUrl, additionalImages);
+    const priceMinor = parsePriceMinor(input.priceMinor);
+    const discountPriceMinor = parseDiscountPriceMinor(
+        input.discountPriceMinor,
+        priceMinor,
+    );
+    const stock = parseStock(input.stock);
 
-    if (!Number.isSafeInteger(input.priceMinor) || input.priceMinor <= 0) {
-        throw new ProductServiceError(
-            400,
-            "priceMinor must be a positive integer.",
-        );
-    }
-
-    const discountPriceMinor = input.discountPriceMinor ?? null;
-    if (
-        discountPriceMinor !== null &&
-        (!Number.isSafeInteger(discountPriceMinor) ||
-            discountPriceMinor <= 0 ||
-            discountPriceMinor >= input.priceMinor)
-    ) {
-        throw new ProductServiceError(
-            400,
-            "discountPriceMinor must be a positive integer lower than priceMinor.",
-        );
-    }
-
-    if (!Number.isSafeInteger(input.stock) || input.stock < 0) {
-        throw new ProductServiceError(
-            400,
-            "stock must be a non-negative integer.",
-        );
-    }
-
-    const categoryObjectId = new ObjectId(input.categoryId);
     const session = client.startSession();
 
     try {
@@ -318,10 +364,11 @@ const createManagerProduct = async (
                 description,
                 unit,
                 imageUrl,
-                priceMinor: input.priceMinor,
+                additionalImages,
+                priceMinor,
                 discountPriceMinor,
-                effectivePriceMinor: discountPriceMinor ?? input.priceMinor,
-                stock: input.stock,
+                effectivePriceMinor: discountPriceMinor ?? priceMinor,
+                stock,
                 isDeleted: false,
                 createdAt: now,
                 updatedAt: now,
@@ -341,8 +388,194 @@ const createManagerProduct = async (
     }
 };
 
+const updateManagerProduct = async (
+    productId: string,
+    assignedStoreId: ObjectId,
+    input: UpdateProductInput,
+): Promise<ProductResponse> => {
+    if (!ObjectId.isValid(productId)) {
+        throw new ProductServiceError(400, "Invalid product ID.");
+    }
+
+    const updates: Partial<Omit<ProductRecord, "_id">> = {};
+
+    if (input.name !== undefined) {
+        updates.name = parseRequiredText(input.name, "Product name", 2, 120);
+    }
+    if (input.description !== undefined) {
+        updates.description = parseRequiredText(
+            input.description,
+            "Description",
+            1,
+            2000,
+        );
+    }
+    if (input.unit !== undefined) {
+        updates.unit = parseRequiredText(input.unit, "Unit", 1, 40);
+    }
+    if (input.imageUrl !== undefined) {
+        updates.imageUrl = parseImgbbUrl(input.imageUrl);
+    }
+    if (input.additionalImages !== undefined) {
+        updates.additionalImages = parseAdditionalImages(input.additionalImages);
+    }
+    if (input.categoryId !== undefined) {
+        updates.categoryId = parseCategoryId(input.categoryId);
+    }
+    if (input.priceMinor !== undefined) {
+        updates.priceMinor = parsePriceMinor(input.priceMinor);
+    }
+    if (input.discountPriceMinor !== undefined) {
+        if (
+            input.discountPriceMinor !== null &&
+            (!Number.isSafeInteger(input.discountPriceMinor) ||
+                input.discountPriceMinor <= 0)
+        ) {
+            throw new ProductServiceError(
+                400,
+                "discountPriceMinor must be a positive integer lower than priceMinor.",
+            );
+        }
+        updates.discountPriceMinor = input.discountPriceMinor;
+    }
+    if (input.stock !== undefined) {
+        updates.stock = parseStock(input.stock);
+    }
+
+    if (Object.keys(updates).length === 0) {
+        throw new ProductServiceError(
+            400,
+            "No valid product fields provided for update.",
+        );
+    }
+
+    const filter = {
+        _id: new ObjectId(productId),
+        storeId: assignedStoreId,
+        isDeleted: false,
+    };
+
+    async function applyUpdate(session: ClientSession): Promise<ProductResponse> {
+        const updateFields = { ...updates };
+        const now = new Date();
+        const existing = await productCollection.findOne(filter, {
+            projection: {
+                categoryId: 1,
+                imageUrl: 1,
+                additionalImages: 1,
+                priceMinor: 1,
+                discountPriceMinor: 1,
+            },
+            session,
+        });
+
+        if (!existing) {
+            throw new ProductServiceError(404, "Product not found.");
+        }
+
+        const resultingImageUrl = updates.imageUrl ?? existing.imageUrl;
+        const resultingAdditionalImages =
+            updates.additionalImages !== undefined
+                ? updates.additionalImages
+                : (existing.additionalImages ?? []);
+        validateUniqueImages(resultingImageUrl, resultingAdditionalImages);
+
+        if (
+            updates.categoryId &&
+            !updates.categoryId.equals(existing.categoryId)
+        ) {
+            const activeCategory = await categoryCollection.findOneAndUpdate(
+                { _id: updates.categoryId, isActive: true },
+                { $set: { lastReferencedAt: now } },
+                { projection: { _id: 1 }, session },
+            );
+
+            if (!activeCategory) {
+                throw new ProductServiceError(
+                    400,
+                    "Selected category is not available.",
+                );
+            }
+        }
+
+        const resultingPrice = updates.priceMinor ?? existing.priceMinor;
+        const resultingDiscount =
+            "discountPriceMinor" in updates
+                ? (updates.discountPriceMinor ?? null)
+                : existing.discountPriceMinor;
+
+        if (
+            resultingDiscount !== null &&
+            resultingDiscount >= resultingPrice
+        ) {
+            throw new ProductServiceError(
+                400,
+                "discountPriceMinor must be a positive integer lower than priceMinor.",
+            );
+        }
+
+        if (
+            updateFields.priceMinor !== undefined ||
+            "discountPriceMinor" in updateFields
+        ) {
+            updateFields.effectivePriceMinor =
+                resultingDiscount ?? resultingPrice;
+        }
+
+        updateFields.updatedAt = now;
+
+        const updated = await productCollection.findOneAndUpdate(
+            filter,
+            { $set: updateFields },
+            { returnDocument: "after", session },
+        );
+
+        if (!updated) {
+            throw new ProductServiceError(404, "Product not found.");
+        }
+
+        return toProductResponse(updated);
+    }
+
+    const session = client.startSession();
+
+    try {
+        return await session.withTransaction(() => applyUpdate(session));
+    } finally {
+        await session.endSession();
+    }
+};
+
+const softDeleteManagerProduct = async (
+    productId: string,
+    assignedStoreId: ObjectId,
+): Promise<void> => {
+    if (!ObjectId.isValid(productId)) {
+        throw new ProductServiceError(400, "Invalid product ID.");
+    }
+
+    const filter = {
+        _id: new ObjectId(productId),
+        storeId: assignedStoreId,
+        isDeleted: false,
+    };
+
+    const result = await productCollection.updateOne(filter, {
+        $set: {
+            isDeleted: true,
+            updatedAt: new Date(),
+        },
+    });
+
+    if (result.matchedCount === 0) {
+        throw new ProductServiceError(404, "Product not found.");
+    }
+};
+
 export default {
     loadAllProducts,
     loadManagerProducts,
     createManagerProduct,
+    updateManagerProduct,
+    softDeleteManagerProduct,
 };

@@ -1,6 +1,10 @@
 import type { NextFunction, Request, Response } from "express";
 import type { ObjectId } from "mongodb";
-import type { CreateProductInput, StockAvailability } from "./product.model.ts";
+import type {
+    CreateProductInput,
+    StockAvailability,
+    UpdateProductInput,
+} from "./product.model.ts";
 import productService, { ProductServiceError } from "./product.service.ts";
 
 const VALID_STOCK_STATES = new Set<StockAvailability>([
@@ -116,8 +120,70 @@ const createProduct = async (req: Request, res: Response, next: NextFunction) =>
     }
 };
 
+const updateProduct = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const productId = Array.isArray(req.params.id)
+            ? req.params.id[0]
+            : req.params.id;
+        if (!productId) {
+            throw new ProductServiceError(400, "Product ID is required.");
+        }
+
+        const body = req.body;
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new ProductServiceError(400, "Invalid request body.");
+        }
+
+        const assignedStoreId = res.locals.assignedStoreId as ObjectId | undefined;
+        if (!assignedStoreId) {
+            throw new ProductServiceError(403, "No store is assigned to your account.");
+        }
+
+        const product = await productService.updateManagerProduct(
+            productId,
+            assignedStoreId,
+            body as UpdateProductInput,
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Product updated successfully.",
+            data: product,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const deleteProduct = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const productId = Array.isArray(req.params.id)
+            ? req.params.id[0]
+            : req.params.id;
+        if (!productId) {
+            throw new ProductServiceError(400, "Product ID is required.");
+        }
+
+        const assignedStoreId = res.locals.assignedStoreId as ObjectId | undefined;
+        if (!assignedStoreId) {
+            throw new ProductServiceError(403, "No store is assigned to your account.");
+        }
+
+        await productService.softDeleteManagerProduct(productId, assignedStoreId);
+
+        res.status(200).json({
+            success: true,
+            message: "Product deleted successfully.",
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const ProductController = {
     getAllProducts,
     getManagerProducts,
     createProduct,
+    updateProduct,
+    deleteProduct,
 };

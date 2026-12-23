@@ -10,6 +10,7 @@ export interface ProductRecord {
     description: string;
     unit: string;
     imageUrl: string;
+    additionalImages?: string[];
     priceMinor: number;
     discountPriceMinor: number | null;
     effectivePriceMinor: number;
@@ -25,10 +26,13 @@ export interface CreateProductInput {
     description: string;
     unit: string;
     imageUrl: string;
+    additionalImages?: string[];
     priceMinor: number;
     discountPriceMinor?: number | null;
     stock: number;
 }
+
+export type UpdateProductInput = Partial<CreateProductInput>;
 
 export interface ProductInfo {
     id: string;
@@ -38,6 +42,7 @@ export interface ProductInfo {
     description: string;
     unit: string;
     imageUrl: string;
+    additionalImages: string[];
     priceMinor: number;
     discountPriceMinor: number | null;
     effectivePriceMinor: number;

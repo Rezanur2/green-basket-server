@@ -10,3 +10,5 @@ productRouter.get("/", ProductController.getAllProducts);
 managerProductRouter.use(requireAuth, requireActiveManager);
 managerProductRouter.get("/", ProductController.getManagerProducts);
 managerProductRouter.post("/", ProductController.createProduct);
+managerProductRouter.patch("/:id", ProductController.updateProduct);
+managerProductRouter.delete("/:id", ProductController.deleteProduct);
