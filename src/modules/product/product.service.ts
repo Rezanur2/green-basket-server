@@ -1,6 +1,7 @@
 import { ObjectId, type ClientSession, type Filter } from "mongodb";
 import { client } from "../../config/db.ts";
 import { categoryCollection } from "../category/category.model.ts";
+import { storeCollection } from "../store/store.model.ts";
 import {
     productCollection,
     type CreateProductInput,
@@ -178,10 +179,58 @@ function escapeRegex(value: string) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const loadAllProducts = async () => {
-    return productCollection
-        .find({ isDeleted: false }, { projection: { createdBy: 0, isDeleted: 0 } })
-        .toArray();
+const loadAllProducts = async (search?: string) => {
+    const [activeStores, activeCategories] = await Promise.all([
+        storeCollection
+            .find({ isActive: true }, { projection: { name: 1 } })
+            .toArray(),
+        categoryCollection
+            .find({ isActive: true }, { projection: { name: 1 } })
+            .toArray(),
+    ]);
+
+    if (activeStores.length === 0 || activeCategories.length === 0) {
+        return { products: [], total: 0 };
+    }
+
+    const storeMap = new Map(
+        activeStores.map((store) => [store._id.toString(), store.name]),
+    );
+    const categoryMap = new Map(
+        activeCategories.map((category) => [
+            category._id.toString(),
+            category.name,
+        ]),
+    );
+
+    const filter: Filter<Omit<ProductRecord, "_id">> = {
+        isDeleted: false,
+        storeId: { $in: activeStores.map((store) => store._id) },
+        categoryId: { $in: activeCategories.map((category) => category._id) },
+    };
+
+    const trimmedSearch = search?.trim();
+    if (trimmedSearch) {
+        const pattern = new RegExp(escapeRegex(trimmedSearch), "i");
+        filter.$or = [{ name: pattern }, { description: pattern }];
+    }
+
+    const [rawProducts, total] = await Promise.all([
+        productCollection
+            .find(filter, {
+                projection: { createdBy: 0, isDeleted: 0 },
+            })
+            .toArray(),
+        productCollection.countDocuments(filter),
+    ]);
+
+    const products = rawProducts.map((product) => ({
+        ...product,
+        storeName: storeMap.get(product.storeId.toString()) ?? "",
+        categoryName: categoryMap.get(product.categoryId.toString()) ?? "",
+    }));
+
+    return { products, total };
 };
 
 const loadManagerProducts = async (
@@ -197,7 +246,7 @@ const loadManagerProducts = async (
     };
     const filter: Filter<Omit<ProductRecord, "_id">> = { ...baseFilter };
 
-    const search = query.q?.trim();
+    const search = query.search?.trim();
     if (search) {
         filter.name = new RegExp(escapeRegex(search), "i");
     }

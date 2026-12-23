@@ -65,7 +65,7 @@ export interface ManagerProductResponse extends ProductInfo {
 }
 
 export interface LoadManagerProductsQuery {
-    q?: string;
+    search?: string;
     categoryId?: string;
     stockState?: StockAvailability;
     page: number;

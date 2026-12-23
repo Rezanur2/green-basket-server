@@ -24,11 +24,16 @@ function parsePositiveInt(value: unknown, defaultValue: number, max?: number) {
 
 const getAllProducts = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const products = await productService.loadAllProducts();
+        const search =
+            typeof req.query.search === "string" ? req.query.search : undefined;
+        const result = await productService.loadAllProducts(search);
 
         res.status(200).json({
             success: true,
-            data: products,
+            data: result.products,
+            meta: {
+                total: result.total,
+            },
         });
     } catch (error) {
         next(error);
@@ -51,7 +56,8 @@ const getManagerProducts = async (
             );
         }
 
-        const q = typeof req.query.q === "string" ? req.query.q : undefined;
+        const search =
+            typeof req.query.search === "string" ? req.query.search : undefined;
 
         const categoryId =
             typeof req.query.categoryId === "string" && req.query.categoryId.trim()
@@ -74,7 +80,7 @@ const getManagerProducts = async (
         const limit = parsePositiveInt(req.query.limit, 12, 50);
 
         const result = await productService.loadManagerProducts(assignedStoreId, {
-            q,
+            search,
             categoryId,
             stockState: rawStockState as StockAvailability | undefined,
             page,
