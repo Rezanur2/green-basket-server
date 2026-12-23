@@ -7,6 +7,7 @@ import {
   adminCategoryRouter,
   publicCategoryRouter,
 } from '../modules/category/category.route.ts';
+import { cartRouter } from '../modules/cart/cart.route.ts';
 import { managerRouter } from '../modules/manager/manager.route.ts';
 import { paymentRouter } from '../modules/payment/payment.route.ts';
 import { publicStoreRouter, storeRouter } from '../modules/store/store.route.ts';
@@ -29,6 +30,10 @@ const moduleRoutes = [
   {
     path: '/manager/products',
     route: managerProductRouter,
+  },
+  {
+    path: '/cart',
+    route: cartRouter,
   },
   {
     path: '/payments',

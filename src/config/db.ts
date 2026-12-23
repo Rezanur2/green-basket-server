@@ -15,6 +15,7 @@ export async function connectToMongoDB() {
             { name: 1 },
             { unique: true, collation: { locale: "en", strength: 2 } },
         );
+        await db.collection("carts").createIndex({ customerId: 1 }, { unique: true });
         console.log("You successfully connected to MongoDB!");
         return client;
     } catch (err) {
