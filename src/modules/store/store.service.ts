@@ -206,7 +206,17 @@ const updateStore = async (
     return toStoreResponse(updatedStore);
 };
 
+const getPublicStores = async () => {
+    const stores = await storeCollection
+        .find({ isActive: true }, { projection: { name: 1 } })
+        .sort({ name: 1, _id: 1 })
+        .toArray();
+
+    return stores.map((store) => ({ id: store._id.toString(), name: store.name }));
+};
+
 export default {
+    getPublicStores,
     loadAdminStores,
     createStore,
     updateStore,

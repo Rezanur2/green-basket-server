@@ -9,11 +9,15 @@ import {
 } from '../modules/category/category.route.ts';
 import { managerRouter } from '../modules/manager/manager.route.ts';
 import { paymentRouter } from '../modules/payment/payment.route.ts';
-import { storeRouter } from '../modules/store/store.route.ts';
+import { publicStoreRouter, storeRouter } from '../modules/store/store.route.ts';
 import { meRouter, userRouter } from '../modules/user/user.route.ts';
 
 const router = Router();
 const moduleRoutes = [
+  {
+    path: '/stores',
+    route: publicStoreRouter,
+  },
   {
     path: '/categories',
     route: publicCategoryRouter,

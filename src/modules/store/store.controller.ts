@@ -252,7 +252,17 @@ const getAdminStores = async (
     }
 };
 
+const getPublicStores = async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+        const stores = await storeService.getPublicStores();
+        res.status(200).json({ success: true, data: stores });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const StoreController = {
+    getPublicStores,
     getAdminStores,
     createStore,
     updateStore,
