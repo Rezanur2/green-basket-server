@@ -30,6 +30,11 @@ const getAllProducts = async (req: Request, res: Response, next: NextFunction) =
             search,
             categoryId: req.query.categoryId,
             storeId: req.query.storeId,
+            minPriceMinor: req.query.minPriceMinor,
+            maxPriceMinor: req.query.maxPriceMinor,
+            inStock: req.query.inStock,
+            offers: req.query.offers,
+            sort: req.query.sort,
         });
 
         res.status(200).json({
@@ -37,6 +42,7 @@ const getAllProducts = async (req: Request, res: Response, next: NextFunction) =
             data: result.products,
             meta: {
                 total: result.total,
+                offerCount: result.offerCount,
             },
         });
     } catch (error) {

@@ -1,4 +1,4 @@
-import { ObjectId, type ClientSession, type Filter } from "mongodb";
+import { ObjectId, type ClientSession, type Filter, type Sort } from "mongodb";
 import { client } from "../../config/db.ts";
 import { categoryCollection } from "../category/category.model.ts";
 import { storeCollection } from "../store/store.model.ts";
@@ -179,11 +179,111 @@ function escapeRegex(value: string) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const loadAllProducts = async ({ search, categoryId, storeId }: {
+function parseOptionalPriceMinor(
+    value: unknown,
+    fieldName: string,
+): number | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string") {
+        throw new ProductServiceError(400, `Invalid ${fieldName}.`);
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        throw new ProductServiceError(
+            400,
+            `${fieldName} must be a non-negative integer.`,
+        );
+    }
+
+    return parsed;
+}
+
+function parseOptionalBoolean(
+    value: unknown,
+    fieldName: string,
+): boolean | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string") {
+        throw new ProductServiceError(400, `Invalid ${fieldName} filter.`);
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    if (trimmed === "true") return true;
+    if (trimmed === "false") return false;
+
+    throw new ProductServiceError(400, `${fieldName} must be true or false.`);
+}
+
+type ProductSort = "featured" | "newest" | "price_asc" | "price_desc";
+
+const VALID_SORTS = new Set<ProductSort>([
+    "featured",
+    "newest",
+    "price_asc",
+    "price_desc",
+]);
+
+const SORT_MAP: Record<Exclude<ProductSort, "featured">, Sort> = {
+    newest: { createdAt: -1, _id: -1 },
+    price_asc: { effectivePriceMinor: 1, _id: 1 },
+    price_desc: { effectivePriceMinor: -1, _id: -1 },
+};
+
+function parseOptionalSort(value: unknown): ProductSort {
+    if (value === undefined) return "featured";
+    if (typeof value !== "string") {
+        throw new ProductServiceError(400, "Invalid sort parameter.");
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) return "featured";
+    if (!VALID_SORTS.has(trimmed as ProductSort)) {
+        throw new ProductServiceError(400, "Invalid sort parameter.");
+    }
+
+    return trimmed as ProductSort;
+}
+
+const loadAllProducts = async ({
+    search,
+    categoryId,
+    storeId,
+    minPriceMinor,
+    maxPriceMinor,
+    inStock,
+    offers,
+    sort,
+}: {
     search?: string;
     categoryId?: unknown;
     storeId?: unknown;
+    minPriceMinor?: unknown;
+    maxPriceMinor?: unknown;
+    inStock?: unknown;
+    offers?: unknown;
+    sort?: unknown;
 }) => {
+    const parsedMinPrice = parseOptionalPriceMinor(minPriceMinor, "minPriceMinor");
+    const parsedMaxPrice = parseOptionalPriceMinor(maxPriceMinor, "maxPriceMinor");
+    const parsedInStock = parseOptionalBoolean(inStock, "inStock");
+    const parsedOffers = parseOptionalBoolean(offers, "offers");
+    const parsedSort = parseOptionalSort(sort);
+    if (
+        parsedMinPrice !== undefined &&
+        parsedMaxPrice !== undefined &&
+        parsedMinPrice > parsedMaxPrice
+    ) {
+        throw new ProductServiceError(
+            400,
+            "minPriceMinor cannot exceed maxPriceMinor.",
+        );
+    }
+
     const storeFilter: { isActive: boolean; _id?: ObjectId } = { isActive: true };
     const categoryFilter: { isActive: boolean; _id?: ObjectId } = { isActive: true };
     if (storeId !== undefined) storeFilter._id = parseObjectId(storeId, "storeId");
@@ -199,7 +299,7 @@ const loadAllProducts = async ({ search, categoryId, storeId }: {
     ]);
 
     if (activeStores.length === 0 || activeCategories.length === 0) {
-        return { products: [], total: 0 };
+        return { products: [], total: 0, offerCount: 0 };
     }
 
     const storeMap = new Map(
@@ -224,13 +324,77 @@ const loadAllProducts = async ({ search, categoryId, storeId }: {
         filter.$or = [{ name: pattern }, { description: pattern }];
     }
 
-    const [rawProducts, total] = await Promise.all([
-        productCollection
-            .find(filter, {
-                projection: { createdBy: 0, isDeleted: 0 },
-            })
-            .toArray(),
-        productCollection.countDocuments(filter),
+    if (parsedMinPrice !== undefined || parsedMaxPrice !== undefined) {
+        const priceFilter: { $gte?: number; $lte?: number } = {};
+        if (parsedMinPrice !== undefined) priceFilter.$gte = parsedMinPrice;
+        if (parsedMaxPrice !== undefined) priceFilter.$lte = parsedMaxPrice;
+        filter.effectivePriceMinor = priceFilter;
+    }
+
+    if (parsedInStock) {
+        filter.stock = { $gt: 0 };
+    }
+
+    const offerCountFilter: Filter<Omit<ProductRecord, "_id">> = {
+        ...filter,
+        discountPriceMinor: { $gt: 0 },
+    };
+    const listFilter = parsedOffers ? offerCountFilter : filter;
+
+    const totalPromise = productCollection.countDocuments(listFilter);
+    const offerCountPromise = parsedOffers
+        ? totalPromise
+        : productCollection.countDocuments(offerCountFilter);
+
+    const productsPromise =
+        parsedSort === "featured"
+            ? productCollection
+                  .aggregate<Omit<ProductRecord, "createdBy" | "isDeleted">>([
+                      { $match: listFilter },
+                      {
+                          $addFields: {
+                              isInStockRank: {
+                                  $gt: ["$stock", 0],
+                              },
+                              isDiscountedRank: {
+                                  $gt: [
+                                      {
+                                          $ifNull: ["$discountPriceMinor", 0],
+                                      },
+                                      0,
+                                  ],
+                              },
+                          },
+                      },
+                      {
+                          $sort: {
+                              isInStockRank: -1,
+                              isDiscountedRank: -1,
+                              createdAt: -1,
+                              _id: -1,
+                          },
+                      },
+                      {
+                          $project: {
+                              createdBy: 0,
+                              isDeleted: 0,
+                              isInStockRank: 0,
+                              isDiscountedRank: 0,
+                          },
+                      },
+                  ])
+                  .toArray()
+            : productCollection
+                  .find(listFilter, {
+                      projection: { createdBy: 0, isDeleted: 0 },
+                  })
+                  .sort(SORT_MAP[parsedSort])
+                  .toArray();
+
+    const [rawProducts, total, offerCount] = await Promise.all([
+        productsPromise,
+        totalPromise,
+        offerCountPromise,
     ]);
 
     const products = rawProducts.map((product) => ({
@@ -239,7 +403,7 @@ const loadAllProducts = async ({ search, categoryId, storeId }: {
         categoryName: categoryMap.get(product.categoryId.toString()) ?? "",
     }));
 
-    return { products, total };
+    return { products, total, offerCount };
 };
 
 const loadManagerProducts = async (
