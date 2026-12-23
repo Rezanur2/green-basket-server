@@ -64,6 +64,21 @@ export interface ManagerProductResponse extends ProductInfo {
     availability: StockAvailability;
 }
 
+export interface ProductStoreSummary {
+    id: string;
+    name: string;
+    logoUrl: string;
+    address: string;
+    phone: string;
+}
+
+export interface ProductDetailsResponse extends ProductInfo {
+    categoryName: string;
+    storeName: string;
+    store: ProductStoreSummary;
+    availability: StockAvailability;
+}
+
 export interface LoadManagerProductsQuery {
     search?: string;
     categoryId?: string;

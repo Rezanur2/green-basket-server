@@ -6,6 +6,7 @@ export const productRouter = Router();
 export const managerProductRouter = Router();
 
 productRouter.get("/", ProductController.getAllProducts);
+productRouter.get("/:id", requireAuth, ProductController.getProductById);
 
 managerProductRouter.use(requireAuth, requireActiveManager);
 managerProductRouter.get("/", ProductController.getManagerProducts);

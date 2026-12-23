@@ -8,6 +8,7 @@ import {
     type LoadManagerProductsQuery,
     type ManagerProductListMeta,
     type ManagerProductResponse,
+    type ProductDetailsResponse,
     type ProductInfo,
     type ProductRecord,
     type ProductResponse,
@@ -26,7 +27,9 @@ export class ProductServiceError extends Error {
     }
 }
 
-function toProductInfo(product: ProductRecord): ProductInfo {
+function toProductInfo(
+    product: Omit<ProductRecord, "createdBy" | "isDeleted">,
+): ProductInfo {
     return {
         id: product._id.toString(),
         storeId: product.storeId.toString(),
@@ -794,8 +797,53 @@ const softDeleteManagerProduct = async (
     }
 };
 
+const loadProductById = async (
+    productId: string,
+): Promise<ProductDetailsResponse> => {
+    const objectId = parseObjectId(productId, "productId");
+
+    const product = await productCollection.findOne(
+        { _id: objectId, isDeleted: false },
+        { projection: { createdBy: 0, isDeleted: 0 } },
+    );
+
+    if (!product) {
+        throw new ProductServiceError(404, "Product not found.");
+    }
+
+    const [store, category] = await Promise.all([
+        storeCollection.findOne(
+            { _id: product.storeId, isActive: true },
+            { projection: { name: 1, logoUrl: 1, address: 1, phone: 1 } },
+        ),
+        categoryCollection.findOne(
+            { _id: product.categoryId, isActive: true },
+            { projection: { name: 1 } },
+        ),
+    ]);
+
+    if (!store || !category) {
+        throw new ProductServiceError(404, "Product not found.");
+    }
+
+    return {
+        ...toProductInfo(product),
+        categoryName: category.name,
+        storeName: store.name,
+        store: {
+            id: store._id.toString(),
+            name: store.name,
+            logoUrl: store.logoUrl ?? "",
+            address: store.address ?? "",
+            phone: store.phone ?? "",
+        },
+        availability: getAvailability(product.stock),
+    };
+};
+
 export default {
     loadAllProducts,
+    loadProductById,
     loadManagerProducts,
     createManagerProduct,
     updateManagerProduct,

@@ -50,6 +50,30 @@ const getAllProducts = async (req: Request, res: Response, next: NextFunction) =
     }
 };
 
+const getProductById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const productId = Array.isArray(req.params.id)
+            ? req.params.id[0]
+            : req.params.id;
+        if (!productId) {
+            throw new ProductServiceError(400, "Product ID is required.");
+        }
+
+        const product = await productService.loadProductById(productId);
+
+        res.status(200).json({
+            success: true,
+            data: product,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 const getManagerProducts = async (
     req: Request,
     res: Response,
@@ -198,6 +222,7 @@ const deleteProduct = async (req: Request, res: Response, next: NextFunction) =>
 
 export const ProductController = {
     getAllProducts,
+    getProductById,
     getManagerProducts,
     createProduct,
     updateProduct,
