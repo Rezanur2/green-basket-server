@@ -30,11 +30,10 @@ export interface CreateProductInput {
     stock: number;
 }
 
-export interface ProductResponse {
+export interface ProductInfo {
     id: string;
     storeId: string;
     categoryId: string;
-    createdBy: string;
     name: string;
     description: string;
     unit: string;
@@ -43,9 +42,51 @@ export interface ProductResponse {
     discountPriceMinor: number | null;
     effectivePriceMinor: number;
     stock: number;
-    isDeleted: boolean;
     createdAt: string;
     updatedAt: string;
+}
+
+export interface ProductResponse extends ProductInfo {
+    createdBy: string;
+    isDeleted: boolean;
+}
+
+export type StockAvailability = "OUT_OF_STOCK" | "LOW_STOCK" | "AVAILABLE";
+
+export interface ManagerProductResponse extends ProductInfo {
+    categoryName: string;
+    categoryIsActive: boolean;
+    availability: StockAvailability;
+}
+
+export interface LoadManagerProductsQuery {
+    q?: string;
+    categoryId?: string;
+    stockState?: StockAvailability;
+    page: number;
+    limit: number;
+}
+
+export interface ManagerProductCategoryOption {
+    id: string;
+    name: string;
+    isActive: boolean;
+}
+
+export interface ManagerProductCounts {
+    total: number;
+    available: number;
+    lowStock: number;
+    outOfStock: number;
+}
+
+export interface ManagerProductListMeta {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    counts: ManagerProductCounts;
+    categories: ManagerProductCategoryOption[];
 }
 
 export const productCollection =

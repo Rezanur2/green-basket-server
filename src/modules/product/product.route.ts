@@ -8,4 +8,5 @@ export const managerProductRouter = Router();
 productRouter.get("/", ProductController.getAllProducts);
 
 managerProductRouter.use(requireAuth, requireActiveManager);
+managerProductRouter.get("/", ProductController.getManagerProducts);
 managerProductRouter.post("/", ProductController.createProduct);

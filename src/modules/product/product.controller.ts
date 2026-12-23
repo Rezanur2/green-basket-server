@@ -1,7 +1,22 @@
 import type { NextFunction, Request, Response } from "express";
 import type { ObjectId } from "mongodb";
-import type { CreateProductInput } from "./product.model.ts";
+import type { CreateProductInput, StockAvailability } from "./product.model.ts";
 import productService, { ProductServiceError } from "./product.service.ts";
+
+const VALID_STOCK_STATES = new Set<StockAvailability>([
+    "OUT_OF_STOCK",
+    "LOW_STOCK",
+    "AVAILABLE",
+]);
+
+function parsePositiveInt(value: unknown, defaultValue: number, max?: number) {
+    if (value === undefined || value === "") return defaultValue;
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        throw new ProductServiceError(400, "Invalid pagination parameter.");
+    }
+    return max ? Math.min(parsed, max) : parsed;
+}
 
 const getAllProducts = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -10,6 +25,62 @@ const getAllProducts = async (req: Request, res: Response, next: NextFunction) =
         res.status(200).json({
             success: true,
             data: products,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const getManagerProducts = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const assignedStoreId = res.locals.assignedStoreId as
+            | ObjectId
+            | undefined;
+        if (!assignedStoreId) {
+            throw new ProductServiceError(
+                403,
+                "No store is assigned to your account.",
+            );
+        }
+
+        const q = typeof req.query.q === "string" ? req.query.q : undefined;
+
+        const categoryId =
+            typeof req.query.categoryId === "string" && req.query.categoryId.trim()
+                ? req.query.categoryId.trim()
+                : undefined;
+
+        const rawStockState =
+            typeof req.query.stockState === "string" && req.query.stockState.trim()
+                ? req.query.stockState.trim()
+                : undefined;
+
+        if (
+            rawStockState &&
+            !VALID_STOCK_STATES.has(rawStockState as StockAvailability)
+        ) {
+            throw new ProductServiceError(400, "Invalid stockState filter.");
+        }
+
+        const page = parsePositiveInt(req.query.page, 1);
+        const limit = parsePositiveInt(req.query.limit, 12, 50);
+
+        const result = await productService.loadManagerProducts(assignedStoreId, {
+            q,
+            categoryId,
+            stockState: rawStockState as StockAvailability | undefined,
+            page,
+            limit,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: result.products,
+            meta: result.meta,
         });
     } catch (error) {
         next(error);
@@ -47,5 +118,6 @@ const createProduct = async (req: Request, res: Response, next: NextFunction) =>
 
 export const ProductController = {
     getAllProducts,
+    getManagerProducts,
     createProduct,
 };
