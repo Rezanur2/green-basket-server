@@ -6,6 +6,7 @@ export interface CategoryRecord {
     name: string;
     slug: string;
     isActive: boolean;
+    lastReferencedAt?: Date;
     createdAt: Date;
     updatedAt: Date;
 }

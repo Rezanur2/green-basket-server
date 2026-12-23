@@ -1,5 +1,5 @@
 import { MongoServerError, ObjectId } from "mongodb";
-import { db } from "../../config/db.ts";
+import { client, db } from "../../config/db.ts";
 import {
     categoryCollection,
     type CategoryRecord,
@@ -123,20 +123,34 @@ const deleteCategory = async (categoryId: string): Promise<void> => {
     }
 
     const targetId = new ObjectId(categoryId);
-    const referencedProduct = await db
-        .collection("products")
-        .findOne({ categoryId: targetId }, { projection: { _id: 1 } });
+    const session = client.startSession();
 
-    if (referencedProduct) {
-        throw new CategoryServiceError(
-            409,
-            "Cannot delete category because it is referenced by existing products.",
-        );
-    }
+    try {
+        await session.withTransaction(async () => {
+            const referencedProduct = await db
+                .collection("products")
+                .findOne(
+                    { categoryId: targetId },
+                    { projection: { _id: 1 }, session },
+                );
 
-    const result = await categoryCollection.deleteOne({ _id: targetId });
-    if (result.deletedCount === 0) {
-        throw new CategoryServiceError(404, "Category not found.");
+            if (referencedProduct) {
+                throw new CategoryServiceError(
+                    409,
+                    "Cannot delete category because it is referenced by existing products.",
+                );
+            }
+
+            const result = await categoryCollection.deleteOne(
+                { _id: targetId },
+                { session },
+            );
+            if (result.deletedCount === 0) {
+                throw new CategoryServiceError(404, "Category not found.");
+            }
+        });
+    } finally {
+        await session.endSession();
     }
 };
 

@@ -1,6 +1,11 @@
-import { ProductController } from "./product.controller.ts";
 import { Router } from "express";
+import { requireActiveManager, requireAuth } from "../../middleware/auth.ts";
+import { ProductController } from "./product.controller.ts";
 
-export const productRouter = Router()
+export const productRouter = Router();
+export const managerProductRouter = Router();
 
 productRouter.get("/", ProductController.getAllProducts);
+
+managerProductRouter.use(requireAuth, requireActiveManager);
+managerProductRouter.post("/", ProductController.createProduct);

@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { productRouter } from '../modules/product/product.route.ts';
+import {
+  managerProductRouter,
+  productRouter,
+} from '../modules/product/product.route.ts';
 import {
   adminCategoryRouter,
   publicCategoryRouter,
@@ -18,6 +21,10 @@ const moduleRoutes = [
   {
     path: '/products',
     route: productRouter,
+  },
+  {
+    path: '/manager/products',
+    route: managerProductRouter,
   },
   {
     path: '/payments',
