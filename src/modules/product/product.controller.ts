@@ -26,7 +26,11 @@ const getAllProducts = async (req: Request, res: Response, next: NextFunction) =
     try {
         const search =
             typeof req.query.search === "string" ? req.query.search : undefined;
-        const result = await productService.loadAllProducts(search);
+        const result = await productService.loadAllProducts({
+            search,
+            categoryId: req.query.categoryId,
+            storeId: req.query.storeId,
+        });
 
         res.status(200).json({
             success: true,

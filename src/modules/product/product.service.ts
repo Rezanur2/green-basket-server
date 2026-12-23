@@ -129,9 +129,9 @@ function validateUniqueImages(imageUrl: string, additionalImages: string[]) {
     }
 }
 
-function parseCategoryId(value: unknown, message = "Valid categoryId is required."): ObjectId {
+function parseObjectId(value: unknown, field = "categoryId"): ObjectId {
     if (typeof value !== "string" || !ObjectId.isValid(value)) {
-        throw new ProductServiceError(400, message);
+        throw new ProductServiceError(400, `Valid ${field} is required.`);
     }
     return new ObjectId(value);
 }
@@ -179,13 +179,22 @@ function escapeRegex(value: string) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const loadAllProducts = async (search?: string) => {
+const loadAllProducts = async ({ search, categoryId, storeId }: {
+    search?: string;
+    categoryId?: unknown;
+    storeId?: unknown;
+}) => {
+    const storeFilter: { isActive: boolean; _id?: ObjectId } = { isActive: true };
+    const categoryFilter: { isActive: boolean; _id?: ObjectId } = { isActive: true };
+    if (storeId !== undefined) storeFilter._id = parseObjectId(storeId, "storeId");
+    if (categoryId !== undefined) categoryFilter._id = parseObjectId(categoryId);
+
     const [activeStores, activeCategories] = await Promise.all([
         storeCollection
-            .find({ isActive: true }, { projection: { name: 1 } })
+            .find(storeFilter, { projection: { name: 1 } })
             .toArray(),
         categoryCollection
-            .find({ isActive: true }, { projection: { name: 1 } })
+            .find(categoryFilter, { projection: { name: 1 } })
             .toArray(),
     ]);
 
@@ -373,7 +382,7 @@ const createManagerProduct = async (
         throw new ProductServiceError(401, "Unauthorized");
     }
 
-    const categoryObjectId = parseCategoryId(input.categoryId);
+    const categoryObjectId = parseObjectId(input.categoryId);
     const name = parseRequiredText(input.name, "Product name", 2, 120);
     const description = parseRequiredText(input.description, "Description", 1, 2000);
     const unit = parseRequiredText(input.unit, "Unit", 1, 40);
@@ -469,7 +478,7 @@ const updateManagerProduct = async (
         updates.additionalImages = parseAdditionalImages(input.additionalImages);
     }
     if (input.categoryId !== undefined) {
-        updates.categoryId = parseCategoryId(input.categoryId);
+        updates.categoryId = parseObjectId(input.categoryId);
     }
     if (input.priceMinor !== undefined) {
         updates.priceMinor = parsePriceMinor(input.priceMinor);
