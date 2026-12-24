@@ -18,6 +18,7 @@ export type Currency = "BDT";
 export interface Payment {
     _id?: ObjectId;
     orderId: ObjectId;
+    checkoutId: string;
     orderNumber: string;
     customerId: ObjectId;
     storeId: ObjectId;
@@ -27,6 +28,7 @@ export interface Payment {
     amountMinor: number;
     currency: Currency;
     transactionId?: string | null;
+    refundAttempt?: number;
     failureReason?: string;
     recordedAt: Date;
     updatedAt: Date;

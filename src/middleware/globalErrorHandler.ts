@@ -7,6 +7,10 @@ const globalErrorHandler = (err: any, req: Request, res: Response, next: NextFun
         success: false,
         message,
         ...(err.code ? { code: err.code } : {}),
+        ...(Array.isArray(err.warnings)
+            ? { warnings: err.warnings }
+            : {}),
+        ...(err.summary ? { summary: err.summary } : {}),
     })
 }
 

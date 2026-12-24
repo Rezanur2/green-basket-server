@@ -89,9 +89,10 @@ async function getOrCreateCart(customerId: ObjectId, session: ClientSession) {
 
 const loadCustomerCart = async (
     customerIdValue: string,
+    session?: ClientSession,
 ): Promise<CartResponse> => {
     const customerId = parseObjectId(customerIdValue, "customerId");
-    const cart = await cartCollection.findOne({ customerId });
+    const cart = await cartCollection.findOne({ customerId }, { session });
 
     if (!cart || cart.items.length === 0) {
         return {
@@ -108,20 +109,25 @@ const loadCustomerCart = async (
 
     const productIds = cart.items.map((item) => item.productId);
     const products = await productCollection
-        .find({ _id: { $in: productIds } })
+        .find({ _id: { $in: productIds } }, {session})
         .toArray();
 
     const storeIds = products.map((product) => product.storeId);
     const categoryIds = products.map((product) => product.categoryId);
 
-    const [stores, categories] = await Promise.all([
-        storeCollection
-            .find({ _id: { $in: storeIds } }, { projection: { name: 1, isActive: 1 } })
-            .toArray(),
-        categoryCollection
-            .find({ _id: { $in: categoryIds } }, { projection: { isActive: 1 } })
-            .toArray(),
-    ]);
+    const stores = await storeCollection
+        .find(
+            { _id: { $in: storeIds } },
+            { projection: { name: 1, isActive: 1 }, session },
+        )
+        .toArray();
+
+    const categories = await categoryCollection
+        .find(
+            { _id: { $in: categoryIds } },
+            { projection: { isActive: 1 }, session },
+        )
+        .toArray();
 
     const productMap = new Map(
         products.map((product) => [product._id.toString(), product]),

@@ -16,6 +16,44 @@ export async function connectToMongoDB() {
             { unique: true, collation: { locale: "en", strength: 2 } },
         );
         await db.collection("carts").createIndex({ customerId: 1 }, { unique: true });
+        await db.collection("orders").createIndex(
+            { orderNumber: 1 },
+            { unique: true },
+        );
+
+        await db.collection("orders").createIndex(
+            { customerId: 1, idempotencyKey: 1, storeId: 1 },
+            { unique: true },
+        );
+
+        await db.collection("orders").createIndex({ checkoutId: 1 });
+
+        await db.collection("orders").createIndex({ stripeSessionId: 1 });
+
+        await db.collection("orders").createIndex(
+            { customerId: 1, createdAt: -1 },
+        );
+
+        await db.collection("orders").createIndex(
+            { storeId: 1, orderStatus: 1, createdAt: -1 },
+        );
+
+        await db.collection("orders").createIndex(
+            { stockState: 1, reservationExpiresAt: 1 },
+        );
+
+        await db.collection("payments").createIndex(
+            { orderId: 1, type: 1 },
+            { unique: true },
+        );
+
+        await db.collection("payments").createIndex({ checkoutId: 1 });
+
+        await db.collection("payments").createIndex({ transactionId: 1 });
+
+        await db.collection("payments").createIndex(
+            { status: 1, recordedAt: -1 },
+        );
         console.log("You successfully connected to MongoDB!");
         return client;
     } catch (err) {
