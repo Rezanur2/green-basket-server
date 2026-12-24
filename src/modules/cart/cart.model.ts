@@ -10,15 +10,14 @@ export interface CartItemRecord {
 export interface CartRecord {
     _id: ObjectId;
     customerId: ObjectId;
-    storeId: ObjectId | null;
     items: CartItemRecord[];
+    checkoutVersion?: number;
     updatedAt: Date;
 }
 
 export interface AddCartItemInput {
     productId: string;
     qty: number;
-    replaceCart?: boolean;
 }
 
 export interface UpdateCartItemInput {
@@ -51,8 +50,6 @@ export interface CartWarning {
 
 export interface CartResponse {
     id: string | null;
-    storeId: string | null;
-    storeName: string | null;
     items: CartItemResponse[];
     totalQty: number;
     subtotalMinor: number;

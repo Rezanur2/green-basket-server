@@ -30,15 +30,16 @@ function parseObjectId(value: unknown, fieldName: string): ObjectId {
     return new ObjectId(value.trim());
 }
 
-function parsePositiveQty(value: unknown): number {
-    if (!Number.isSafeInteger(value) || (value as number) < 1) {
+function parsePositiveQty(value: unknown) {
+    if (
+        typeof value !== "number" ||
+        !Number.isSafeInteger(value) ||
+        value < 1
+    ) {
         throw new CartServiceError(400, "Quantity must be a positive integer.");
     }
-    return value as number;
-}
 
-function uniqueObjectIds(ids: ObjectId[]): ObjectId[] {
-    return [...new Map(ids.map((id) => [id.toString(), id])).values()];
+    return value;
 }
 
 async function getAvailableProduct(
@@ -47,19 +48,21 @@ async function getAvailableProduct(
 ) {
     const product = await productCollection.findOne(
         { _id: productId, isDeleted: false },
-        session ? { session } : undefined,
+        { session },
     );
+
     if (!product) {
         throw new CartServiceError(404, "Product not found.");
     }
 
     const store = await storeCollection.findOne(
         { _id: product.storeId, isActive: true },
-        { projection: { _id: 1 }, ...(session ? { session } : {}) },
+        { projection: { _id: 1 }, session },
     );
+
     const category = await categoryCollection.findOne(
         { _id: product.categoryId, isActive: true },
-        { projection: { _id: 1 }, ...(session ? { session } : {}) },
+        { projection: { _id: 1 }, session },
     );
 
     if (!store || !category) {
@@ -75,8 +78,8 @@ async function getOrCreateCart(customerId: ObjectId, session: ClientSession) {
         {
             $setOnInsert: {
                 customerId,
-                storeId: null,
                 items: [],
+                checkoutVersion: 0,
                 updatedAt: new Date(),
             },
         },
@@ -93,8 +96,6 @@ const loadCustomerCart = async (
     if (!cart || cart.items.length === 0) {
         return {
             id: cart?._id.toString() ?? null,
-            storeId: null,
-            storeName: null,
             items: [],
             totalQty: 0,
             subtotalMinor: 0,
@@ -110,11 +111,8 @@ const loadCustomerCart = async (
         .find({ _id: { $in: productIds } })
         .toArray();
 
-    const storeIds = uniqueObjectIds([
-        ...products.map((p) => p.storeId),
-        ...(cart.storeId ? [cart.storeId] : []),
-    ]);
-    const categoryIds = uniqueObjectIds(products.map((p) => p.categoryId));
+    const storeIds = products.map((product) => product.storeId);
+    const categoryIds = products.map((product) => product.categoryId);
 
     const [stores, categories] = await Promise.all([
         storeCollection
@@ -125,9 +123,17 @@ const loadCustomerCart = async (
             .toArray(),
     ]);
 
-    const productMap = new Map(products.map((p) => [p._id.toString(), p]));
-    const storeMap = new Map(stores.map((s) => [s._id.toString(), s]));
-    const categoryMap = new Map(categories.map((c) => [c._id.toString(), c]));
+    const productMap = new Map(
+        products.map((product) => [product._id.toString(), product]),
+    );
+
+    const storeMap = new Map(
+        stores.map((store) => [store._id.toString(), store]),
+    );
+
+    const categoryMap = new Map(
+        categories.map((category) => [category._id.toString(), category]),
+    );
 
     const warnings: CartWarning[] = [];
     const items: CartItemResponse[] = [];
@@ -136,34 +142,34 @@ const loadCustomerCart = async (
     let discountMinor = 0;
 
     for (const item of cart.items) {
-        const productIdStr = item.productId.toString();
-        const product = productMap.get(productIdStr);
+        const productIdString = item.productId.toString();
+        const product = productMap.get(productIdString);
         const store = product ? storeMap.get(product.storeId.toString()) : undefined;
         const category = product
             ? categoryMap.get(product.categoryId.toString())
             : undefined;
 
         const productActive =
-            Boolean(product) &&
-            !product!.isDeleted &&
-            Boolean(store?.isActive) &&
-            Boolean(category?.isActive);
+            !!product &&
+            !product.isDeleted &&
+            store?.isActive === true &&
+            category?.isActive === true;
 
-        const availableStock = productActive ? product!.stock : 0;
+        const availableStock = productActive ? product.stock : 0;
         const isAvailable = productActive && availableStock >= item.qty;
 
         if (!productActive || availableStock <= 0) {
             warnings.push({
-                productId: productIdStr,
+                productId: productIdString,
                 code: "UNAVAILABLE",
                 message: `${product?.name ?? "Item"} is currently unavailable.`,
                 availableStock: 0,
             });
         } else if (item.qty > availableStock) {
             warnings.push({
-                productId: productIdStr,
+                productId: productIdString,
                 code: "INSUFFICIENT_STOCK",
-                message: `Only ${availableStock} unit(s) of ${product!.name} left in stock.`,
+                message: `Only ${availableStock} unit(s) of ${product?.name ?? "Item"} left in stock.`,
                 availableStock,
             });
         }
@@ -179,11 +185,11 @@ const loadCustomerCart = async (
         discountMinor += lineDiscountMinor;
 
         items.push({
-            productId: productIdStr,
+            productId: productIdString,
             name: product?.name ?? "Unavailable product",
             imageUrl: product?.imageUrl ?? "",
             unit: product?.unit ?? "",
-            storeId: product?.storeId.toString() ?? cart.storeId?.toString() ?? "",
+            storeId: product?.storeId.toString() ?? "",
             storeName: store?.name ?? "",
             priceMinor,
             discountPriceMinor: product?.discountPriceMinor ?? null,
@@ -196,12 +202,8 @@ const loadCustomerCart = async (
         });
     }
 
-    const cartStore = cart.storeId ? storeMap.get(cart.storeId.toString()) : undefined;
-
     return {
         id: cart._id.toString(),
-        storeId: cart.storeId?.toString() ?? null,
-        storeName: cartStore?.name ?? null,
         items,
         totalQty,
         subtotalMinor,
@@ -220,18 +222,10 @@ const addCartItem = async (
     const productId = parseObjectId(input.productId, "productId");
     const qty = parsePositiveQty(input.qty);
 
-    if (input.replaceCart !== undefined && typeof input.replaceCart !== "boolean") {
-        throw new CartServiceError(400, "replaceCart must be a boolean.");
-    }
-    const replaceCart = input.replaceCart === true;
-
     const session = client.startSession();
     try {
         await session.withTransaction(async () => {
             const product = await getAvailableProduct(productId, session);
-            if (product.stock <= 0) {
-                throw new CartServiceError(409, "Product is out of stock.");
-            }
 
             const cart = await getOrCreateCart(customerId, session);
             if (!cart) {
@@ -239,41 +233,6 @@ const addCartItem = async (
             }
 
             const now = new Date();
-            const isDifferentStore =
-                cart.storeId !== null &&
-                cart.items.length > 0 &&
-                !cart.storeId.equals(product.storeId);
-
-            if (isDifferentStore) {
-                if (!replaceCart) {
-                    throw new CartServiceError(
-                        409,
-                        "Your cart contains items from another store. Replace cart to add this item.",
-                        "STORE_MISMATCH",
-                    );
-                }
-
-                if (qty > product.stock) {
-                    throw new CartServiceError(
-                        409,
-                        `Only ${product.stock} unit(s) available in stock.`,
-                    );
-                }
-
-                await cartCollection.updateOne(
-                    { _id: cart._id },
-                    {
-                        $set: {
-                            storeId: product.storeId,
-                            items: [{ productId, qty, addedAt: now }],
-                            updatedAt: now,
-                        },
-                    },
-                    { session },
-                );
-                return;
-            }
-
             const existingItem = cart.items.find((item) =>
                 item.productId.equals(productId),
             );
@@ -282,36 +241,33 @@ const addCartItem = async (
             if (nextQty > product.stock) {
                 throw new CartServiceError(
                     409,
-                    `Only ${product.stock} unit(s) available in stock.`,
+                    product.stock <= 0
+                        ? "Product is out of stock."
+                        : `Only ${product.stock} unit(s) available in stock.`,
                 );
             }
 
             if (existingItem) {
-                await cartCollection.updateOne(
-                    { _id: cart._id, "items.productId": productId },
-                    {
-                        $set: {
-                            "items.$.qty": nextQty,
-                            updatedAt: now,
-                        },
-                    },
-                    { session },
-                );
+                existingItem.qty = nextQty;
             } else {
-                await cartCollection.updateOne(
-                    { _id: cart._id },
-                    {
-                        $set: {
-                            storeId: product.storeId,
-                            updatedAt: now,
-                        },
-                        $push: {
-                            items: { productId, qty, addedAt: now },
-                        },
-                    },
-                    { session },
-                );
+                cart.items.push({
+                    productId,
+                    qty,
+                    addedAt: now,
+                });
             }
+
+            await cartCollection.updateOne(
+                { _id: cart._id },
+                {
+                    $set: {
+                        items: cart.items,
+                        updatedAt: now,
+                    },
+                    $unset: { storeId: "" },
+                },
+                { session },
+            );
         });
     } finally {
         await session.endSession();
@@ -344,6 +300,7 @@ const updateCartItemQty = async (
                 "items.$.qty": qty,
                 updatedAt: new Date(),
             },
+            $unset: { storeId: "" },
         },
     );
 
@@ -366,19 +323,13 @@ const removeCartItem = async (
         {
             $pull: { items: { productId } },
             $set: { updatedAt: new Date() },
+            $unset: { storeId: "" },
         },
         { returnDocument: "after" },
     );
 
     if (!updatedCart) {
         throw new CartServiceError(404, "Item not found in cart.");
-    }
-
-    if (updatedCart.items.length === 0) {
-        await cartCollection.updateOne(
-            { _id: updatedCart._id, items: { $size: 0 } },
-            { $set: { storeId: null } },
-        );
     }
 
     return loadCustomerCart(customerIdValue);
