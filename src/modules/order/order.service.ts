@@ -35,11 +35,17 @@ interface CheckoutSummary {
     totalMinor: number;
 }
 
+interface ActiveCheckoutMetadata {
+    checkoutId: string;
+    orderId: string;
+}
+
 export class OrderServiceError extends Error {
     statusCode: number;
     code?: string;
     warnings?: CartWarning[];
     summary?: CheckoutSummary;
+    activeCheckout?: ActiveCheckoutMetadata;
 
     constructor(
         statusCode: number,
@@ -47,12 +53,14 @@ export class OrderServiceError extends Error {
         code?: string,
         warnings?: CartWarning[],
         summary?: CheckoutSummary,
+        activeCheckout?: ActiveCheckoutMetadata,
     ) {
         super(message);
         this.statusCode = statusCode;
         this.code = code;
         this.warnings = warnings;
         this.summary = summary;
+        this.activeCheckout = activeCheckout;
     }
 }
 
@@ -726,6 +734,12 @@ const createOrder = async (
                     409,
                     "You already have a pending checkout.",
                     "ACTIVE_CHECKOUT_EXISTS",
+                    undefined,
+                    undefined,
+                    {
+                        checkoutId: activeCheckout.checkoutId,
+                        orderId: activeCheckout._id.toString(),
+                    },
                 );
             }
 
@@ -1089,6 +1103,12 @@ const createOrder = async (
             409,
             "Your Stripe checkout session has expired. Please reconcile or cancel and place a new order.",
             "STRIPE_SESSION_EXPIRED",
+            undefined,
+            undefined,
+            {
+                checkoutId,
+                orderId: firstOrder._id.toString(),
+            },
         );
     }
 
@@ -1118,6 +1138,12 @@ const createOrder = async (
             503,
             "Checkout session requires recovery. Please reconcile your order.",
             "STRIPE_RECOVERY_REQUIRED",
+            undefined,
+            undefined,
+            {
+                checkoutId,
+                orderId: firstOrder._id.toString(),
+            },
         );
     }
 
@@ -1202,6 +1228,12 @@ const createOrder = async (
             503,
             "Unable to reach Stripe right now. Please retry or reconcile checkout.",
             "STRIPE_RECOVERY_REQUIRED",
+            undefined,
+            undefined,
+            {
+                checkoutId,
+                orderId: firstOrder._id.toString(),
+            },
         );
     }
 };

@@ -11,6 +11,9 @@ const globalErrorHandler = (err: any, req: Request, res: Response, next: NextFun
             ? { warnings: err.warnings }
             : {}),
         ...(err.summary ? { summary: err.summary } : {}),
+        ...(err.activeCheckout
+            ? { activeCheckout: err.activeCheckout }
+            : {}),
     })
 }
 
