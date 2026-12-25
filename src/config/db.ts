@@ -54,6 +54,11 @@ export async function connectToMongoDB() {
         await db.collection("payments").createIndex(
             { status: 1, recordedAt: -1 },
         );
+
+        await db.collection("webhookEvents").createIndex(
+            { eventId: 1 },
+            { unique: true },
+        );
         console.log("You successfully connected to MongoDB!");
         return client;
     } catch (err) {

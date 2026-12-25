@@ -3,10 +3,17 @@ import { toNodeHandler } from 'better-auth/node';
 import { auth } from './config/auth.ts';
 import router from './routes/index.ts';
 import globalErrorHandler from './middleware/globalErrorHandler.ts';
+import { StripeWebhookController } from './modules/order/stripe-webhook.controller.ts';
 
 const app: Express = express();
 
 app.all('/api/auth/*splat', toNodeHandler(auth));
+
+app.post(
+  '/api/v1/webhooks/stripe',
+  express.raw({ type: 'application/json' }),
+  StripeWebhookController.handleWebhook,
+);
 
 app.use(express.json());
 

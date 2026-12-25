@@ -26,5 +26,6 @@ export const env = {
     mongodbDbName: process.env.MONGODB_DB_NAME || "greenbasketDB",
     port: Number(process.env.PORT || 5000),
     stripeSecretKey: process.env.STRIPE_SECRET_KEY,
+    stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
     clientUrl: resolveClientOrigin(rawClientUrl),
 };

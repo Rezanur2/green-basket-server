@@ -29,6 +29,12 @@ export type StockState =
     | "FINALIZED"
     | "RESTORED";
 
+export type StripeCreationState =
+    | "CREATING"
+    | "CREATED"
+    | "FAILED"
+    | "RECOVERY_REQUIRED";
+
 export interface DeliveryAddress {
     name: string;
     phone: string;
@@ -68,6 +74,7 @@ export interface OrderRecord {
     stockState: StockState;
     reservationExpiresAt?: Date | null;
     stripeSessionId?: string | null;
+    stripeCreationState?: StripeCreationState | null;
     createdAt: Date;
     updatedAt: Date;
 }
