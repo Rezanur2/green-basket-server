@@ -55,15 +55,26 @@ async function getAvailableProduct(
         throw new CartServiceError(404, "Product not found.");
     }
 
-    const store = await storeCollection.findOne(
-        { _id: product.storeId, isActive: true },
-        { projection: { _id: 1 }, session },
-    );
+    const findStore = () =>
+        storeCollection.findOne(
+            { _id: product.storeId, isActive: true },
+            { projection: { _id: 1 }, session },
+        );
 
-    const category = await categoryCollection.findOne(
-        { _id: product.categoryId, isActive: true },
-        { projection: { _id: 1 }, session },
-    );
+    const findCategory = () =>
+        categoryCollection.findOne(
+            { _id: product.categoryId, isActive: true },
+            { projection: { _id: 1 }, session },
+        );
+
+    let store;
+    let category;
+    if (session) {
+        store = await findStore();
+        category = await findCategory();
+    } else {
+        [store, category] = await Promise.all([findStore(), findCategory()]);
+    }
 
     if (!store || !category) {
         throw new CartServiceError(404, "Product is not available.");
@@ -115,19 +126,33 @@ const loadCustomerCart = async (
     const storeIds = products.map((product) => product.storeId);
     const categoryIds = products.map((product) => product.categoryId);
 
-    const stores = await storeCollection
-        .find(
-            { _id: { $in: storeIds } },
-            { projection: { name: 1, isActive: 1 }, session },
-        )
-        .toArray();
+    const findStores = () =>
+        storeCollection
+            .find(
+                { _id: { $in: storeIds } },
+                { projection: { name: 1, isActive: 1 }, session },
+            )
+            .toArray();
 
-    const categories = await categoryCollection
-        .find(
-            { _id: { $in: categoryIds } },
-            { projection: { isActive: 1 }, session },
-        )
-        .toArray();
+    const findCategories = () =>
+        categoryCollection
+            .find(
+                { _id: { $in: categoryIds } },
+                { projection: { isActive: 1 }, session },
+            )
+            .toArray();
+
+    let stores;
+    let categories;
+    if (session) {
+        stores = await findStores();
+        categories = await findCategories();
+    } else {
+        [stores, categories] = await Promise.all([
+            findStores(),
+            findCategories(),
+        ]);
+    }
 
     const productMap = new Map(
         products.map((product) => [product._id.toString(), product]),
