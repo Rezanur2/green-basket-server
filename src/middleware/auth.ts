@@ -71,10 +71,11 @@ export function requireRole(...allowedRoles: string[]) {
     };
 }
 
-export async function requireActiveManager(
+async function verifyAssignedManager(
     req: Request,
     res: Response,
     next: NextFunction,
+    options: { requireActiveStore: boolean },
 ) {
     try {
         const user = res.locals.user;
@@ -120,7 +121,15 @@ export async function requireActiveManager(
             { projection: { isActive: 1 } },
         );
 
-        if (!store || !store.isActive) {
+        if (!store) {
+            res.status(403).json({
+                success: false,
+                message: "No store is assigned to your account.",
+            });
+            return;
+        }
+
+        if (options.requireActiveStore && !store.isActive) {
             res.status(403).json({
                 success: false,
                 message: "Your assigned store is currently inactive.",
@@ -133,4 +142,20 @@ export async function requireActiveManager(
     } catch (error) {
         next(error);
     }
+}
+
+export async function requireActiveManager(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) {
+    return verifyAssignedManager(req, res, next, { requireActiveStore: true });
+}
+
+export async function requireAssignedManagerForOrders(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) {
+    return verifyAssignedManager(req, res, next, { requireActiveStore: false });
 }

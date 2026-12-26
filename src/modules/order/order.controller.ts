@@ -1,6 +1,52 @@
 import type { NextFunction, Request, Response } from "express";
-import type { CreateOrderInput } from "./order.model.ts";
+import type { ObjectId } from "mongodb";
+import type { CreateOrderInput, OrderStatus } from "./order.model.ts";
+import orderQueryService, {
+    VALID_ORDER_STATUSES,
+} from "./order-query.service.ts";
 import orderService, { OrderServiceError } from "./order.service.ts";
+
+function parsePositiveInt(value: unknown, defaultValue: number, max?: number) {
+    if (value === undefined) return defaultValue;
+    if (typeof value !== "string") {
+        throw new OrderServiceError(400, "Invalid pagination parameter.");
+    }
+    const trimmed = value.trim();
+    if (!trimmed) return defaultValue;
+    if (!/^\d+$/.test(trimmed)) {
+        throw new OrderServiceError(400, "Invalid pagination parameter.");
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        throw new OrderServiceError(400, "Invalid pagination parameter.");
+    }
+    return max ? Math.min(parsed, max) : parsed;
+}
+
+function parsePagination(query: Request["query"], defaultLimit = 10, maxLimit = 50) {
+    const page = parsePositiveInt(query.page, 1);
+    const limit = parsePositiveInt(query.limit, defaultLimit, maxLimit);
+    const skip = (page - 1) * limit;
+    if (!Number.isSafeInteger(skip) || skip < 0) {
+        throw new OrderServiceError(400, "Invalid pagination parameter.");
+    }
+    return { page, limit };
+}
+
+function parseOrderStatusFilter(value: unknown): OrderStatus | undefined {
+    if (value === undefined || value === "") return undefined;
+    if (typeof value !== "string") {
+        throw new OrderServiceError(400, "Invalid order status filter.");
+    }
+    const normalized = value.trim().toUpperCase();
+    if (!normalized || normalized === "ALL") {
+        return undefined;
+    }
+    if (!VALID_ORDER_STATUSES.includes(normalized as OrderStatus)) {
+        throw new OrderServiceError(400, "Invalid order status filter.");
+    }
+    return normalized as OrderStatus;
+}
 
 const createOrder = async (
     req: Request,
@@ -105,8 +151,100 @@ const reconcileOrder = async (
     }
 };
 
+const getMyOrders = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const customerId = String(res.locals.user?.id ?? "");
+        const { page, limit } = parsePagination(req.query, 10, 50);
+        const status = parseOrderStatusFilter(req.query.status);
+
+        const result = await orderQueryService.listCustomerOrders(customerId, {
+            page,
+            limit,
+            status,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: result.orders,
+            meta: result.meta,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const getManagerOrders = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const assignedStoreId = res.locals.assignedStoreId as
+            | ObjectId
+            | undefined;
+        if (!assignedStoreId) {
+            throw new OrderServiceError(
+                403,
+                "No store is assigned to your account.",
+            );
+        }
+
+        const { page, limit } = parsePagination(req.query, 10, 50);
+        const status = parseOrderStatusFilter(req.query.status);
+
+        const result = await orderQueryService.listManagerOrders(
+            assignedStoreId,
+            {
+                page,
+                limit,
+                status,
+            },
+        );
+
+        res.status(200).json({
+            success: true,
+            data: result.orders,
+            meta: result.meta,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const getOrderById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const data = await orderQueryService.getScopedOrderDetail(
+            {
+                id: String(res.locals.user?.id ?? ""),
+                role: String(res.locals.user?.role ?? ""),
+                managerStatus: res.locals.user?.managerStatus ?? null,
+                assignedStoreId: res.locals.user?.assignedStoreId ?? null,
+            },
+            String(req.params.id ?? ""),
+        );
+
+        res.status(200).json({
+            success: true,
+            data,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const OrderController = {
     createOrder,
+    getMyOrders,
+    getManagerOrders,
+    getOrderById,
     getPaymentStatus,
     getCheckoutPaymentStatus,
     reconcileOrder,

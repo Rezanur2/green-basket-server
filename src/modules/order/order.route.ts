@@ -8,6 +8,8 @@ orderRouter.use(requireAuth);
 
 orderRouter.post("/", requireRole("CUSTOMER"), OrderController.createOrder);
 
+orderRouter.get("/me", requireRole("CUSTOMER"), OrderController.getMyOrders);
+
 orderRouter.get(
     "/checkout/:checkoutId/payment-status",
     requireRole("CUSTOMER"),
@@ -18,6 +20,12 @@ orderRouter.get(
     "/:id/payment-status",
     requireRole("CUSTOMER"),
     OrderController.getPaymentStatus,
+);
+
+orderRouter.get(
+    "/:id",
+    requireRole("CUSTOMER", "MANAGER", "ADMIN"),
+    OrderController.getOrderById,
 );
 
 orderRouter.post(
