@@ -197,6 +197,13 @@ function parseOptionalPriceMinor(
     const trimmed = value.trim();
     if (!trimmed) return undefined;
 
+    if (!/^\d+$/.test(trimmed)) {
+        throw new ProductServiceError(
+            400,
+            `${fieldName} must be a non-negative integer.`,
+        );
+    }
+
     const parsed = Number(trimmed);
     if (!Number.isSafeInteger(parsed) || parsed < 0) {
         throw new ProductServiceError(
@@ -264,6 +271,8 @@ const loadAllProducts = async ({
     inStock,
     offers,
     sort,
+    page = 1,
+    limit = 12,
 }: {
     search?: string;
     categoryId?: unknown;
@@ -273,6 +282,8 @@ const loadAllProducts = async ({
     inStock?: unknown;
     offers?: unknown;
     sort?: unknown;
+    page?: number;
+    limit?: number;
 }) => {
     const parsedMinPrice = parseOptionalPriceMinor(minPriceMinor, "minPriceMinor");
     const parsedMaxPrice = parseOptionalPriceMinor(maxPriceMinor, "maxPriceMinor");
@@ -290,10 +301,31 @@ const loadAllProducts = async ({
         );
     }
 
+    const skip = (page - 1) * limit;
+    if (!Number.isSafeInteger(skip) || skip < 0 || skip > 500000) {
+        throw new ProductServiceError(400, "Page number is out of range.");
+    }
+
     const storeFilter: { isActive: boolean; _id?: ObjectId } = { isActive: true };
     const categoryFilter: { isActive: boolean; _id?: ObjectId } = { isActive: true };
-    if (storeId !== undefined) storeFilter._id = parseObjectId(storeId, "storeId");
-    if (categoryId !== undefined) categoryFilter._id = parseObjectId(categoryId);
+    if (storeId !== undefined) {
+        if (typeof storeId !== "string") {
+            throw new ProductServiceError(400, "Invalid storeId filter.");
+        }
+        const trimmedStoreId = storeId.trim();
+        if (trimmedStoreId) {
+            storeFilter._id = parseObjectId(trimmedStoreId, "storeId");
+        }
+    }
+    if (categoryId !== undefined) {
+        if (typeof categoryId !== "string") {
+            throw new ProductServiceError(400, "Invalid categoryId filter.");
+        }
+        const trimmedCategoryId = categoryId.trim();
+        if (trimmedCategoryId) {
+            categoryFilter._id = parseObjectId(trimmedCategoryId);
+        }
+    }
 
     const [activeStores, activeCategories] = await Promise.all([
         storeCollection
@@ -305,7 +337,14 @@ const loadAllProducts = async ({
     ]);
 
     if (activeStores.length === 0 || activeCategories.length === 0) {
-        return { products: [], total: 0, offerCount: 0 };
+        return {
+            products: [],
+            page,
+            limit,
+            total: 0,
+            totalPages: 1,
+            offerCount: 0,
+        };
     }
 
     const storeMap = new Map(
@@ -344,6 +383,7 @@ const loadAllProducts = async ({
     const offerCountFilter: Filter<Omit<ProductRecord, "_id">> = {
         ...filter,
         discountPriceMinor: { $gt: 0 },
+        $expr: { $lt: ["$discountPriceMinor", "$priceMinor"] },
     };
     const listFilter = parsedOffers ? offerCountFilter : filter;
 
@@ -363,11 +403,24 @@ const loadAllProducts = async ({
                                   $gt: ["$stock", 0],
                               },
                               isDiscountedRank: {
-                                  $gt: [
+                                  $and: [
                                       {
-                                          $ifNull: ["$discountPriceMinor", 0],
+                                          $gt: [
+                                              {
+                                                  $ifNull: [
+                                                      "$discountPriceMinor",
+                                                      0,
+                                                  ],
+                                              },
+                                              0,
+                                          ],
                                       },
-                                      0,
+                                      {
+                                          $lt: [
+                                              "$discountPriceMinor",
+                                              "$priceMinor",
+                                          ],
+                                      },
                                   ],
                               },
                           },
@@ -380,6 +433,8 @@ const loadAllProducts = async ({
                               _id: -1,
                           },
                       },
+                      { $skip: skip },
+                      { $limit: limit },
                       {
                           $project: {
                               createdBy: 0,
@@ -395,6 +450,8 @@ const loadAllProducts = async ({
                       projection: { createdBy: 0, isDeleted: 0 },
                   })
                   .sort(SORT_MAP[parsedSort])
+                  .skip(skip)
+                  .limit(limit)
                   .toArray();
 
     const [rawProducts, total, offerCount] = await Promise.all([
@@ -409,7 +466,14 @@ const loadAllProducts = async ({
         categoryName: categoryMap.get(product.categoryId.toString()) ?? "",
     }));
 
-    return { products, total, offerCount };
+    return {
+        products,
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        offerCount,
+    };
 };
 
 function applyStockStateFilter(

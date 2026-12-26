@@ -32,8 +32,26 @@ function parsePositiveInt(value: unknown, defaultValue: number, max?: number) {
 
 const getAllProducts = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const search =
-            typeof req.query.search === "string" ? req.query.search : undefined;
+        let search: string | undefined;
+        if (req.query.search !== undefined) {
+            if (typeof req.query.search !== "string") {
+                throw new ProductServiceError(400, "Invalid search parameter.");
+            }
+            const trimmed = req.query.search.trim();
+            if (trimmed.length > 100) {
+                throw new ProductServiceError(
+                    400,
+                    "Search query must be 100 characters or fewer.",
+                );
+            }
+            if (trimmed) {
+                search = trimmed;
+            }
+        }
+
+        const page = parsePositiveInt(req.query.page, 1);
+        const limit = parsePositiveInt(req.query.limit, 12, 50);
+
         const result = await productService.loadAllProducts({
             search,
             categoryId: req.query.categoryId,
@@ -43,13 +61,18 @@ const getAllProducts = async (req: Request, res: Response, next: NextFunction) =
             inStock: req.query.inStock,
             offers: req.query.offers,
             sort: req.query.sort,
+            page,
+            limit,
         });
 
         res.status(200).json({
             success: true,
             data: result.products,
             meta: {
+                page: result.page,
+                limit: result.limit,
                 total: result.total,
+                totalPages: result.totalPages,
                 offerCount: result.offerCount,
             },
         });

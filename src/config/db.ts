@@ -10,11 +10,32 @@ export async function connectToMongoDB() {
         await client.connect();
         await db.command({ ping: 1 });
         await db.collection("stores").createIndex({ slug: 1 }, { unique: true });
+        await db.collection("stores").createIndex({ isActive: 1 });
         await db.collection("categories").createIndex({ slug: 1 }, { unique: true });
         await db.collection("categories").createIndex(
             { name: 1 },
             { unique: true, collation: { locale: "en", strength: 2 } },
         );
+        await db.collection("products").createIndex({
+            isDeleted: 1,
+            storeId: 1,
+            categoryId: 1,
+            effectivePriceMinor: 1,
+        });
+        await db.collection("products").createIndex({
+            isDeleted: 1,
+            createdAt: -1,
+        });
+        await db.collection("products").createIndex({
+            isDeleted: 1,
+            name: "text",
+            description: "text",
+        });
+        await db.collection("products").createIndex({
+            storeId: 1,
+            isDeleted: 1,
+            stock: 1,
+        });
         await db.collection("carts").createIndex({ customerId: 1 }, { unique: true });
         await db.collection("orders").createIndex(
             { orderNumber: 1 },
