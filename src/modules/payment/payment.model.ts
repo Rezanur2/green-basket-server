@@ -30,6 +30,7 @@ export interface Payment {
     currency: Currency;
     transactionId?: string | null;
     refundAttempt?: number;
+    refundAttemptStartedAt?: Date;
     failureReason?: string;
     recordedAt: Date;
     updatedAt: Date;
