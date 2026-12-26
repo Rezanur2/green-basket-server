@@ -20,6 +20,7 @@ import { orderRouter } from '../modules/order/order.route.ts';
 import { managerOrderRouter } from '../modules/order/manager-order.route.ts';
 import { adminOrderRouter } from '../modules/order/admin-order.route.ts';
 import { analyticsRouter } from '../modules/analytics/analytics.route.ts';
+import { aiRouter } from '../modules/ai/ai.route.ts';
 
 const router = Router();
 const moduleRoutes = [
@@ -90,6 +91,10 @@ const moduleRoutes = [
   {
     path: '/analytics',
     route: analyticsRouter,
+  },
+  {
+    path: '/ai',
+    route: aiRouter,
   }
 ];
 
