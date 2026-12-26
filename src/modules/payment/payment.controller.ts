@@ -53,6 +53,21 @@ function parsePaymentTypeFilter(value: unknown): PaymentType | undefined {
     return normalized as PaymentType;
 }
 
+function parseSearchQuery(value: unknown): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string") {
+        throw new PaymentServiceError(400, "Invalid search parameter.");
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > 100) {
+        throw new PaymentServiceError(
+            400,
+            "Search query must be 100 characters or fewer.",
+        );
+    }
+    return trimmed || undefined;
+}
+
 const getAllPayments = async (
     req: Request,
     res: Response,
@@ -79,12 +94,14 @@ const getAdminTransactions = async (
         const limit = parsePositiveInt(req.query.limit, 10, 50);
         const status = parsePaymentStatusFilter(req.query.status);
         const type = parsePaymentTypeFilter(req.query.type);
+        const search = parseSearchQuery(req.query.search);
 
         const result = await paymentService.listAdminTransactions({
             page,
             limit,
             status,
             type,
+            search,
         });
 
         res.status(200).json({

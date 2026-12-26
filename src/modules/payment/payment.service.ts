@@ -38,6 +38,11 @@ export interface AdminTransactionsQuery {
     limit: number;
     status?: PaymentStatus;
     type?: PaymentType;
+    search?: string;
+}
+
+function escapeRegex(value: string) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export interface AdminTransactionListItem {
@@ -84,6 +89,30 @@ async function listAdminTransactions(
     }
     if (query.type) {
         filter.type = query.type;
+    }
+
+    const search = query.search?.trim();
+    if (search) {
+        const fullPattern = new RegExp(escapeRegex(search), "i");
+        const orderNumberTerm = search.replace(/^#+/, "");
+        const matchedUsers = await userCollection
+            .find({ name: fullPattern }, { projection: { _id: 1 } })
+            .toArray();
+
+        const searchConditions: Filter<Payment>[] = [
+            { transactionId: fullPattern },
+        ];
+        if (orderNumberTerm) {
+            searchConditions.push({
+                orderNumber: new RegExp(escapeRegex(orderNumberTerm), "i"),
+            });
+        }
+        if (matchedUsers.length > 0) {
+            searchConditions.push({
+                customerId: { $in: matchedUsers.map((user) => user._id) },
+            });
+        }
+        filter.$or = searchConditions;
     }
 
     const skip = (query.page - 1) * query.limit;

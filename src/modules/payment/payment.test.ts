@@ -85,6 +85,7 @@ describe("S19 Admin Transactions API", () => {
 
         mock.restoreAll();
         mockAuthRole("ADMIN");
+        mock.method(userCollection, "find", () => mockCursor([]));
         mock.method(paymentCollection, "find", () => mockCursor([]));
         mock.method(paymentCollection, "countDocuments", async () => 0);
         const res = await sendRequest("/api/v1/admin/transactions");
@@ -379,5 +380,66 @@ describe("S19 Admin Transactions API", () => {
             total: 3,
             totalPages: 2,
         });
+    });
+
+    it("applies server-side search by transaction ID, #orderNumber, and customer name with regex escaping", async () => {
+        const matchedCustomer = new ObjectId();
+        let capturedFindFilter: Record<string, unknown> = {};
+        let capturedCountFilter: Record<string, unknown> = {};
+        let capturedUserSearchRegex: RegExp | undefined;
+
+        mock.method(userCollection, "find", (filter: Record<string, unknown>) => {
+            capturedUserSearchRegex = filter.name as RegExp;
+            return {
+                async toArray() {
+                    return [{ _id: matchedCustomer }];
+                },
+            };
+        });
+        mock.method(paymentCollection, "find", (filter: Record<string, unknown>) => {
+            capturedFindFilter = filter;
+            return mockCursor([]);
+        });
+        mock.method(paymentCollection, "countDocuments", async (filter: Record<string, unknown>) => {
+            capturedCountFilter = filter;
+            return 0;
+        });
+
+        await paymentService.listAdminTransactions({
+            page: 1,
+            limit: 10,
+            status: "PAID",
+            type: "CHARGE",
+            search: "  #GB-2026.(test)+1  ",
+        });
+
+        assert.equal(capturedUserSearchRegex?.flags, "i");
+        assert.equal(capturedUserSearchRegex?.source, "#GB-2026\\.\\(test\\)\\+1");
+        assert.equal(capturedFindFilter.status, "PAID");
+        assert.equal(capturedFindFilter.type, "CHARGE");
+        assert.deepEqual(capturedFindFilter, capturedCountFilter);
+
+        const orConditions = capturedFindFilter.$or as Array<Record<string, unknown>>;
+        assert.equal(orConditions.length, 3);
+        assert.equal((orConditions[1]?.orderNumber as RegExp).source, "GB-2026\\.\\(test\\)\\+1");
+        assert.deepEqual(orConditions[2], { customerId: { $in: [matchedCustomer] } });
+
+        mock.restoreAll();
+        mockAuthRole("ADMIN");
+        mock.method(userCollection, "find", () => mockCursor([]));
+        mock.method(paymentCollection, "find", () => mockCursor([]));
+        mock.method(paymentCollection, "countDocuments", async () => 0);
+        assert.equal(
+            (await sendRequest("/api/v1/admin/transactions?search=a&search=b")).status,
+            400,
+        );
+        assert.equal(
+            (await sendRequest(`/api/v1/admin/transactions?search=${"a".repeat(100)}`)).status,
+            200,
+        );
+        assert.equal(
+            (await sendRequest(`/api/v1/admin/transactions?search=${"a".repeat(101)}`)).status,
+            400,
+        );
     });
 });

@@ -14,6 +14,7 @@ const { requireActiveManager, requireAssignedManagerForOrders } = await import(
     "../../middleware/auth.ts"
 );
 const { paymentCollection } = await import("../payment/payment.model.ts");
+const { userCollection } = await import("../user/user.model.ts");
 const { OrderController } = await import("./order.controller.ts");
 const { orderCollection } = await import("./order.model.ts");
 const { default: orderQueryService } = await import("./order-query.service.ts");
@@ -510,5 +511,89 @@ describe("S16.1 Scoped Order Read APIs", () => {
                 server.close((err) => (err ? reject(err) : resolve())),
             );
         }
+    });
+
+    it("applies scoped server-side search for customer and manager orders with # prefix and regex escaping", async () => {
+        const customerId = new ObjectId();
+        const storeId = new ObjectId();
+        const matchedCustomer = new ObjectId();
+
+        let customerFilter: Record<string, unknown> = {};
+        mock.method(orderCollection, "find", (filter: Record<string, unknown>) => {
+            customerFilter = filter;
+            return mockCursor([]);
+        });
+        mock.method(orderCollection, "countDocuments", async () => 0);
+
+        await orderQueryService.listCustomerOrders(customerId.toString(), {
+            page: 1,
+            limit: 10,
+            status: "CONFIRMED",
+            search: "  #GB-100.(1)+  ",
+        });
+
+        assert.equal((customerFilter.customerId as ObjectId).toString(), customerId.toString());
+        assert.equal(customerFilter.orderStatus, "CONFIRMED");
+        const custOr = customerFilter.$or as Array<Record<string, unknown>>;
+        assert.equal((custOr[0]?.storeName as RegExp).source, "#GB-100\\.\\(1\\)\\+");
+        assert.equal((custOr[1]?.orderNumber as RegExp).source, "GB-100\\.\\(1\\)\\+");
+
+        mock.restoreAll();
+        let managerFilter: Record<string, unknown> = {};
+        mock.method(userCollection, "find", () => ({
+            async toArray() {
+                return [{ _id: matchedCustomer, name: "Alice" }];
+            },
+        }));
+        mock.method(orderCollection, "find", (filter: Record<string, unknown>) => {
+            managerFilter = filter;
+            return mockCursor([]);
+        });
+        mock.method(orderCollection, "countDocuments", async () => 0);
+
+        await orderQueryService.listManagerOrders(storeId, {
+            page: 1,
+            limit: 10,
+            status: "PENDING",
+            search: "Alice",
+        });
+
+        assert.equal((managerFilter.storeId as ObjectId).toString(), storeId.toString());
+        assert.equal(managerFilter.orderStatus, "PENDING");
+        const mgrOr = managerFilter.$or as Array<Record<string, unknown>>;
+        assert.equal((mgrOr[0]?.["delivery.name"] as RegExp).source, "Alice");
+        assert.equal((mgrOr[1]?.orderNumber as RegExp).source, "Alice");
+        assert.deepEqual(mgrOr[2], { customerId: { $in: [matchedCustomer] } });
+
+        mock.restoreAll();
+        mock.method(orderCollection, "find", () => mockCursor([]));
+        mock.method(orderCollection, "countDocuments", async () => 0);
+        const makeRes = () => ({
+            ...createMockRes(),
+            locals: { user: { id: customerId.toString(), role: "CUSTOMER" }, assignedStoreId: storeId },
+        });
+        const okRes = makeRes();
+        await OrderController.getMyOrders(
+            { query: { search: `  ${"a".repeat(100)}  ` } } as never,
+            okRes as never,
+            ((err?: unknown) => { if (err) throw err; }) as never,
+        );
+        assert.equal(okRes.statusCode, 200);
+
+        let err101: unknown;
+        await OrderController.getMyOrders(
+            { query: { search: "a".repeat(101) } } as never,
+            makeRes() as never,
+            ((err?: unknown) => { err101 = err; }) as never,
+        );
+        assert.equal((err101 as { statusCode?: number })?.statusCode, 400);
+
+        let mgrErr101: unknown;
+        await OrderController.getManagerOrders(
+            { query: { search: "a".repeat(101) } } as never,
+            makeRes() as never,
+            ((err?: unknown) => { mgrErr101 = err; }) as never,
+        );
+        assert.equal((mgrErr101 as { statusCode?: number })?.statusCode, 400);
     });
 });

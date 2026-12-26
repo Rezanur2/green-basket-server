@@ -51,6 +51,21 @@ function parseOrderStatusFilter(value: unknown): OrderStatus | undefined {
     return normalized as OrderStatus;
 }
 
+function parseSearchQuery(value: unknown): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string") {
+        throw new OrderServiceError(400, "Invalid search parameter.");
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > 100) {
+        throw new OrderServiceError(
+            400,
+            "Search query must be 100 characters or fewer.",
+        );
+    }
+    return trimmed || undefined;
+}
+
 const createOrder = async (
     req: Request,
     res: Response,
@@ -163,11 +178,13 @@ const getMyOrders = async (
         const customerId = String(res.locals.user?.id ?? "");
         const { page, limit } = parsePagination(req.query, 10, 50);
         const status = parseOrderStatusFilter(req.query.status);
+        const search = parseSearchQuery(req.query.search);
 
         const result = await orderQueryService.listCustomerOrders(customerId, {
             page,
             limit,
             status,
+            search,
         });
 
         res.status(200).json({
@@ -198,6 +215,7 @@ const getManagerOrders = async (
 
         const { page, limit } = parsePagination(req.query, 10, 50);
         const status = parseOrderStatusFilter(req.query.status);
+        const search = parseSearchQuery(req.query.search);
 
         const result = await orderQueryService.listManagerOrders(
             assignedStoreId,
@@ -205,6 +223,7 @@ const getManagerOrders = async (
                 page,
                 limit,
                 status,
+                search,
             },
         );
 

@@ -16,7 +16,12 @@ import {
     type OrderStatus,
     type StockState,
 } from "./order.model.ts";
+import { userCollection } from "../user/user.model.ts";
 import { OrderServiceError } from "./order.service.ts";
+
+function escapeRegex(value: string) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export const VALID_ORDER_STATUSES: readonly OrderStatus[] = [
     "PENDING",
@@ -32,6 +37,7 @@ export interface OrderListQuery {
     page: number;
     limit: number;
     status?: OrderStatus;
+    search?: string;
 }
 
 export interface OrderListMeta {
@@ -228,6 +234,21 @@ async function listCustomerOrders(
         filter.orderStatus = query.status;
     }
 
+    const search = query.search?.trim();
+    if (search) {
+        const fullPattern = new RegExp(escapeRegex(search), "i");
+        const orderNumberTerm = search.replace(/^#+/, "");
+        const searchConditions: Filter<Omit<OrderRecord, "_id">>[] = [
+            { storeName: fullPattern },
+        ];
+        if (orderNumberTerm) {
+            searchConditions.push({
+                orderNumber: new RegExp(escapeRegex(orderNumberTerm), "i"),
+            });
+        }
+        filter.$or = searchConditions;
+    }
+
     const skip = (query.page - 1) * query.limit;
 
     const [orders, total] = await Promise.all([
@@ -261,6 +282,30 @@ async function listManagerOrders(
 
     if (query.status) {
         filter.orderStatus = query.status;
+    }
+
+    const search = query.search?.trim();
+    if (search) {
+        const fullPattern = new RegExp(escapeRegex(search), "i");
+        const orderNumberTerm = search.replace(/^#+/, "");
+        const matchedUsers = await userCollection
+            .find({ name: fullPattern }, { projection: { _id: 1 } })
+            .toArray();
+
+        const searchConditions: Filter<Omit<OrderRecord, "_id">>[] = [
+            { "delivery.name": fullPattern },
+        ];
+        if (orderNumberTerm) {
+            searchConditions.push({
+                orderNumber: new RegExp(escapeRegex(orderNumberTerm), "i"),
+            });
+        }
+        if (matchedUsers.length > 0) {
+            searchConditions.push({
+                customerId: { $in: matchedUsers.map((user) => user._id) },
+            });
+        }
+        filter.$or = searchConditions;
     }
 
     const skip = (query.page - 1) * query.limit;
