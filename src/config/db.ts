@@ -1,14 +1,47 @@
 import { MongoClient } from 'mongodb';
 import { env } from './env.ts';
 
-export const client = new MongoClient(env.mongodbUri);
+const MONGO_CLIENT_OPTIONS = {
+    serverSelectionTimeoutMS: 5000,
+    maxPoolSize: 10,
+};
+
+export const client = new MongoClient(env.mongodbUri, MONGO_CLIENT_OPTIONS);
 
 export const db = client.db(env.mongodbDbName);
 
-export async function connectToMongoDB() {
-    try {
-        await client.connect();
-        await db.command({ ping: 1 });
+let connectPromise: Promise<MongoClient> | null = null;
+let indexPromise: Promise<void> | null = null;
+let indexesInitialized = false;
+
+function isTopologyConnected(): boolean {
+    const topology = (
+        client as unknown as { topology?: { isConnected?: () => boolean } }
+    ).topology;
+    return Boolean(topology?.isConnected?.());
+}
+
+export async function ensureMongoConnected(): Promise<MongoClient> {
+    if (isTopologyConnected()) {
+        return client;
+    }
+
+    if (!connectPromise) {
+        connectPromise = client.connect().finally(() => {
+            connectPromise = null;
+        });
+    }
+
+    return connectPromise;
+}
+
+async function ensureIndexes() {
+    if (indexesInitialized) {
+        return;
+    }
+
+    if (!indexPromise) {
+        indexPromise = (async () => {
         await db.collection("stores").createIndex({ slug: 1 }, { unique: true });
         await db.collection("stores").createIndex({ isActive: 1 });
         await db.collection("categories").createIndex({ slug: 1 }, { unique: true });
@@ -80,9 +113,23 @@ export async function connectToMongoDB() {
             { eventId: 1 },
             { unique: true },
         );
+        indexesInitialized = true;
+        })().finally(() => {
+            indexPromise = null;
+        });
+    }
+
+    return indexPromise;
+}
+
+export async function connectToMongoDB() {
+    try {
+        await ensureMongoConnected();
+        await db.command({ ping: 1 });
+        await ensureIndexes();
         console.log("You successfully connected to MongoDB!");
         return client;
-    } catch (err) {
+    } catch {
         throw new Error("Failed to connect to MongoDB");
     }
 }
