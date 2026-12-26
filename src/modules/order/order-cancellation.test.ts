@@ -179,11 +179,10 @@ describe("S16.3 Individual Unpaid COD Cancellation", () => {
         assert.equal(detail.paymentStatus, "CANCELLED");
     });
 
-    it("rejects Stripe orders, PAID COD orders, and ineligible statuses with 409", async () => {
+    it("rejects PAID COD orders and ineligible statuses with 409", async () => {
         const customerId = new ObjectId();
 
         for (const overrides of [
-            { paymentMethod: "STRIPE" as const },
             { paymentStatus: "PAID" as const },
             { orderStatus: "PROCESSING" as const },
             { orderStatus: "DELIVERED" as const, paymentStatus: "PAID" as const },

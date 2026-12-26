@@ -303,6 +303,23 @@ export async function retrieveExistingCheckoutSession(
     throw new Error(`Unexpected Stripe session status: ${String(session.status)}`);
 }
 
+export async function expireCheckoutSession(
+    stripeSessionId: string,
+    orders: OrderRecord[],
+): Promise<StripeSessionEvidence> {
+    const stripe = getStripe();
+    const session = await stripe.checkout.sessions.expire(stripeSessionId);
+
+    verifyStripeSessionForCheckout(session, orders);
+    const evidence = buildSessionEvidence(session);
+
+    if (session.status !== "expired" || evidence.paymentStatus !== "unpaid") {
+        throw new Error("Stripe session could not be confirmed as expired.");
+    }
+
+    return evidence;
+}
+
 export async function findCheckoutSessionByCheckoutId(
     checkoutId: string,
     createdAt: Date,
