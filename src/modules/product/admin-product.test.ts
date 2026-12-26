@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -10,7 +10,7 @@ process.env.BETTER_AUTH_SECRET =
 
 const { default: app } = await import("../../app.ts");
 const { auth } = await import("../../config/auth.ts");
-const { db, disconnectFromMongoDB } = await import("../../config/db.ts");
+const { client, db, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { categoryCollection } = await import("../category/category.model.ts");
 const { storeCollection } = await import("../store/store.model.ts");
 const { productCollection } = await import("./product.model.ts");
@@ -78,17 +78,23 @@ describe("S17.2 Admin Cross-Store Product Monitoring API", () => {
         mock.restoreAll();
     });
 
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
+    });
+
     it("enforces admin-only access (401 guest, 403 customer/manager, 200 admin) and empty results", async () => {
         mockAuthRole(null);
         assert.equal((await sendRequest("/api/v1/admin/products", "")).status, 401);
 
         for (const role of ["CUSTOMER", "MANAGER"]) {
             mock.restoreAll();
+            mock.method(client, "connect", async () => client);
             mockAuthRole(role);
             assert.equal((await sendRequest("/api/v1/admin/products")).status, 403);
         }
 
         mock.restoreAll();
+        mock.method(client, "connect", async () => client);
         mockAuthRole("ADMIN");
         mock.method(productCollection, "find", () => mockCursor([]));
         mock.method(productCollection, "countDocuments", async () => 0);

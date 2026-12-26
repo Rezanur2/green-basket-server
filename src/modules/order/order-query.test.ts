@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -9,7 +9,7 @@ process.env.BETTER_AUTH_SECRET =
     process.env.BETTER_AUTH_SECRET || "test-secret-key-for-unit-tests-only";
 
 const { default: app } = await import("../../app.ts");
-const { db, disconnectFromMongoDB } = await import("../../config/db.ts");
+const { client, db, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { requireActiveManager, requireAssignedManagerForOrders } = await import(
     "../../middleware/auth.ts"
 );
@@ -111,6 +111,10 @@ describe("S16.1 Scoped Order Read APIs", () => {
 
     afterEach(() => {
         mock.restoreAll();
+    });
+
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
     });
 
     it("lists only customer-owned orders and strips internal fields", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -10,7 +10,7 @@ process.env.BETTER_AUTH_SECRET =
 
 const { default: app } = await import("../../app.ts");
 const { auth } = await import("../../config/auth.ts");
-const { db, disconnectFromMongoDB } = await import("../../config/db.ts");
+const { client, db, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { orderCollection } = await import("../order/order.model.ts");
 const { paymentCollection } = await import("../payment/payment.model.ts");
 const { productCollection } = await import("../product/product.model.ts");
@@ -90,6 +90,10 @@ describe("S18 Dashboard Analytics APIs", () => {
 
     afterEach(() => {
         mock.restoreAll();
+    });
+
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
     });
 
     it("maps customer, manager, and admin metrics, revenue, inventory buckets, and chart series", async () => {
@@ -258,6 +262,7 @@ describe("S18 Dashboard Analytics APIs", () => {
         assert.equal((await sendRequest("/api/v1/analytics/customer", "")).status, 401);
 
         mock.restoreAll();
+        mock.method(client, "connect", async () => client);
         let seenCustomerId = "";
         stubAggregate(orderCollection, (pipeline) => {
             const match = pipeline[0]?.$match as { customerId?: ObjectId } | undefined;
@@ -276,11 +281,13 @@ describe("S18 Dashboard Analytics APIs", () => {
             { managerStatus: "ACTIVE", assignedStoreId: null },
         ]) {
             mock.restoreAll();
+            mock.method(client, "connect", async () => client);
             mockAuthUser({ id: userId, role: "MANAGER", ...state });
             assert.equal((await sendRequest("/api/v1/analytics/manager")).status, 403);
         }
 
         mock.restoreAll();
+        mock.method(client, "connect", async () => client);
         let seenStoreId = "";
         stubAggregate(productCollection, (pipeline) => {
             const match = pipeline[0]?.$match as { storeId?: ObjectId } | undefined;
@@ -296,6 +303,7 @@ describe("S18 Dashboard Analytics APIs", () => {
         assert.equal(seenStoreId, storeId.toString());
 
         mock.restoreAll();
+        mock.method(client, "connect", async () => client);
         for (const col of [userCollection, storeCollection, productCollection, orderCollection, paymentCollection]) {
             stubAggregate(col, () => []);
         }

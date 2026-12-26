@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -26,6 +26,7 @@ function mockCursor<T>(rows: T[]) {
 }
 
 function mockCustomerRole(role: "CUSTOMER" | "MANAGER" | "ADMIN" | null) {
+    mock.method(client, "connect", async () => client);
     if (!role) {
         mock.method(auth.api, "getSession", async () => null);
         return;
@@ -73,6 +74,10 @@ describe("S12 Persistent Multi-Store Cart & Server Repricing", () => {
 
     afterEach(() => {
         mock.restoreAll();
+    });
+
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
     });
 
     it("enforces customer-only access on /api/v1/cart endpoints", async () => {

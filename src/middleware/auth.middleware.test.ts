@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -10,7 +10,7 @@ process.env.BETTER_AUTH_SECRET =
 
 const { default: app } = await import("../app.ts");
 const { auth } = await import("../config/auth.ts");
-const { db, disconnectFromMongoDB } = await import("../config/db.ts");
+const { client, db, disconnectFromMongoDB } = await import("../config/db.ts");
 const {
     requireActiveManager,
     requireAssignedManagerForOrders,
@@ -41,6 +41,10 @@ describe("S04-S07 Auth Middleware & Better Auth Role Guards", () => {
 
     afterEach(() => {
         mock.restoreAll();
+    });
+
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
     });
 
     it("enforces requireAuth (401) for missing session, invalid ObjectId, and missing DB user", async () => {

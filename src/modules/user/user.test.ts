@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -10,7 +10,7 @@ process.env.BETTER_AUTH_SECRET =
 
 const { default: app } = await import("../../app.ts");
 const { auth } = await import("../../config/auth.ts");
-const { db, disconnectFromMongoDB } = await import("../../config/db.ts");
+const { client, db, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { storeCollection } = await import("../store/store.model.ts");
 const { userCollection } = await import("./user.model.ts");
 type UserRecord = import("./user.model.ts").UserRecord;
@@ -53,6 +53,10 @@ describe("S17.1 Profile Read and Update API", () => {
         mock.restoreAll();
     });
 
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
+    });
+
     it("returns 401 for unauthenticated GET and PATCH /api/v1/users/me", async () => {
         mock.method(auth.api, "getSession", async () => null);
         assert.equal((await sendJson("/api/v1/users/me", "GET", undefined, "")).status, 401);
@@ -68,6 +72,7 @@ describe("S17.1 Profile Read and Update API", () => {
             { role: "ADMIN" as const, managerStatus: null, assignedStoreId: null },
         ]) {
             mock.restoreAll();
+            mock.method(client, "connect", async () => client);
             const userId = new ObjectId();
             let storedUser: UserRecord = {
                 _id: userId,

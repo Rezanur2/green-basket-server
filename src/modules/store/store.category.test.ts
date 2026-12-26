@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { MongoServerError, ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -17,6 +17,7 @@ const { storeCollection } = await import("./store.model.ts");
 const { default: storeService } = await import("./store.service.ts");
 
 function mockRole(role: "CUSTOMER" | "MANAGER" | "ADMIN" | null) {
+    mock.method(client, "connect", async () => client);
     if (!role) {
         mock.method(auth.api, "getSession", async () => null);
         return;
@@ -64,6 +65,10 @@ describe("S07-S08 Store & Category Validation and Uniqueness", () => {
 
     afterEach(() => {
         mock.restoreAll();
+    });
+
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
     });
 
     it("enforces admin-only access on /api/v1/admin/stores and /api/v1/admin/categories", async () => {

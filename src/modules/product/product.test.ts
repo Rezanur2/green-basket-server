@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -10,7 +10,7 @@ process.env.BETTER_AUTH_SECRET =
 
 const { default: app } = await import("../../app.ts");
 const { auth } = await import("../../config/auth.ts");
-const { disconnectFromMongoDB } = await import("../../config/db.ts");
+const { client, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { categoryCollection } = await import("../category/category.model.ts");
 const { storeCollection } = await import("../store/store.model.ts");
 const { productCollection } = await import("./product.model.ts");
@@ -304,6 +304,10 @@ describe("S10 Public Product Discovery & Protected Details (Mocked)", () => {
 
     afterEach(() => {
         mock.restoreAll();
+    });
+
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
     });
 
     it("returns 401 JSON when an unauthenticated guest requests product details", async () => {

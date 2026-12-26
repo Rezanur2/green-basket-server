@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { after, afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
 process.env.MONGODB_DB_NAME = "greenbasket_test";
@@ -9,7 +9,7 @@ process.env.BETTER_AUTH_SECRET =
 
 const { default: app } = await import("./app.ts");
 const { auth } = await import("./config/auth.ts");
-const { db, disconnectFromMongoDB } = await import("./config/db.ts");
+const { client, db, disconnectFromMongoDB } = await import("./config/db.ts");
 const { env } = await import("./config/env.ts");
 
 async function requestApp(
@@ -52,6 +52,10 @@ describe("S21.1 Foundation & Authentication Regressions", () => {
 
     afterEach(() => {
         mock.restoreAll();
+    });
+
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
     });
 
     it("returns 200 on /api/health when MongoDB ping succeeds", async () => {

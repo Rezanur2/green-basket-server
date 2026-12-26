@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { afterEach, describe, it, mock } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
@@ -10,7 +10,7 @@ process.env.BETTER_AUTH_SECRET =
 
 const { default: app } = await import("../../app.ts");
 const { auth } = await import("../../config/auth.ts");
-const { db } = await import("../../config/db.ts");
+const { client, db } = await import("../../config/db.ts");
 const { categoryCollection } = await import("../category/category.model.ts");
 const { productCollection } = await import("../product/product.model.ts");
 const { storeCollection } = await import("../store/store.model.ts");
@@ -32,6 +32,7 @@ function mockProductCursor(rows: ProductRecord[]) {
 }
 
 function mockAuthRole(role: string | null) {
+    mock.method(client, "connect", async () => client);
     if (!role) {
         mock.method(auth.api, "getSession", async () => null);
         return;
@@ -81,6 +82,10 @@ describe("S20 Gemini Grocery Assistant API", () => {
         } else {
             process.env.GEMINI_API_KEY = originalGeminiKey;
         }
+    });
+
+    beforeEach(() => {
+        mock.method(client, "connect", async () => client);
     });
 
     it("enforces customer-only access (401 guest, 403 manager/admin)", async () => {
