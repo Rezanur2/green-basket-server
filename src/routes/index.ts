@@ -15,6 +15,7 @@ import { meRouter, userRouter } from '../modules/user/user.route.ts';
 import { orderRouter } from '../modules/order/order.route.ts';
 import { managerOrderRouter } from '../modules/order/manager-order.route.ts';
 import { adminOrderRouter } from '../modules/order/admin-order.route.ts';
+import { analyticsRouter } from '../modules/analytics/analytics.route.ts';
 
 const router = Router();
 const moduleRoutes = [
@@ -73,6 +74,10 @@ const moduleRoutes = [
   {
     path: '/admin/users',
     route: userRouter,
+  },
+  {
+    path: '/analytics',
+    route: analyticsRouter,
   }
 ];
 
