@@ -3,8 +3,8 @@ import http from "node:http";
 import { after, afterEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
-process.env.MONGODB_URI =
-    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_DB_NAME = "greenbasket_test";
 process.env.BETTER_AUTH_SECRET =
     process.env.BETTER_AUTH_SECRET || "test-secret-key-for-unit-tests-only";
 

@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
-process.env.MONGODB_URI =
-    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_DB_NAME = "greenbasket_test";
 process.env.BETTER_AUTH_SECRET =
     process.env.BETTER_AUTH_SECRET || "test-secret-key-for-unit-tests-only";
 
 const { default: app } = await import("../../app.ts");
 const { auth } = await import("../../config/auth.ts");
-const { db } = await import("../../config/db.ts");
+const { db, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { storeCollection } = await import("../store/store.model.ts");
 const { userCollection } = await import("./user.model.ts");
 type UserRecord = import("./user.model.ts").UserRecord;
@@ -45,6 +45,10 @@ async function sendJson(
 }
 
 describe("S17.1 Profile Read and Update API", () => {
+    after(async () => {
+        await disconnectFromMongoDB();
+    });
+
     afterEach(() => {
         mock.restoreAll();
     });

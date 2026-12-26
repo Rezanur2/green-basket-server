@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
-process.env.MONGODB_URI =
-    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_DB_NAME = "greenbasket_test";
 process.env.BETTER_AUTH_SECRET =
     process.env.BETTER_AUTH_SECRET || "test-secret-key-for-unit-tests-only";
 
 const { default: app } = await import("../../app.ts");
-const { client } = await import("../../config/db.ts");
+const { client, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { paymentCollection } = await import("../payment/payment.model.ts");
 const { productCollection } = await import("../product/product.model.ts");
 const { orderCollection } = await import("./order.model.ts");
@@ -68,6 +68,10 @@ function makeOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
 }
 
 describe("S16.3 Individual Unpaid COD Cancellation", () => {
+    after(async () => {
+        await disconnectFromMongoDB();
+    });
+
     afterEach(() => {
         mock.restoreAll();
     });

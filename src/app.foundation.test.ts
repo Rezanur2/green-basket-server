@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { after, afterEach, describe, it, mock } from "node:test";
 
-process.env.MONGODB_URI =
-    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_DB_NAME = "greenbasket_test";
 process.env.BETTER_AUTH_SECRET =
     process.env.BETTER_AUTH_SECRET || "test-secret-key-for-unit-tests-only";
 
@@ -119,6 +119,10 @@ describe("S21.1 Foundation & Authentication Regressions", () => {
                 },
             });
             assert.equal(res.status, 400);
+            assert.equal(
+                res.body.message,
+                "Password must be at least 6 characters long and contain at least one uppercase and one lowercase letter.",
+            );
         }
 
         const badRoleRes = await requestApp("/api/auth/sign-up/email", {
@@ -132,5 +136,24 @@ describe("S21.1 Foundation & Authentication Regressions", () => {
             },
         });
         assert.equal(badRoleRes.status, 400);
+        assert.equal(
+            badRoleRes.body.message,
+            "Only CUSTOMER or MANAGER roles are allowed during registration.",
+        );
+    });
+
+    it("rejects untrusted origins on Better Auth endpoints", async () => {
+        const res = await requestApp("/api/auth/sign-up/email", {
+            method: "POST",
+            headers: { origin: "https://evil.example.com" },
+            body: {
+                name: "Test User",
+                email: "test@example.com",
+                password: "ValidPassword1",
+                role: "CUSTOMER",
+            },
+        });
+        assert.equal(res.status, 403);
+        assert.equal(res.body.code, "INVALID_ORIGIN");
     });
 });

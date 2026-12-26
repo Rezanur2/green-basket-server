@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
-process.env.MONGODB_URI =
-    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/greenbasket_test";
+process.env.MONGODB_DB_NAME = "greenbasket_test";
 process.env.BETTER_AUTH_SECRET =
     process.env.BETTER_AUTH_SECRET || "test-secret-key-for-unit-tests-only";
-process.env.STRIPE_SECRET_KEY =
-    process.env.STRIPE_SECRET_KEY || "sk_test_dummy_key_for_unit_tests";
+process.env.STRIPE_SECRET_KEY = "sk_test_dummy_key_for_unit_tests";
 
 const { default: app } = await import("../../app.ts");
-const { client } = await import("../../config/db.ts");
+const { client, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { getStripe } = await import("../../config/stripe.ts");
 const { requireRole } = await import("../../middleware/auth.ts");
 const { authorizeAndExecuteAdminRefundRetry } = await import(
@@ -114,6 +113,10 @@ function makeFailedRefundPayment(
 }
 
 describe("S16.6 Admin Refund Retry & Remaining Safety Guards", () => {
+    after(async () => {
+        await disconnectFromMongoDB();
+    });
+
     afterEach(() => {
         mock.restoreAll();
     });
