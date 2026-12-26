@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
-import type { ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import type { CreateOrderInput, OrderStatus } from "./order.model.ts";
+import { authorizeAndExecuteAdminRefundRetry } from "../stripe/stripe-refund.service.ts";
 import orderCancellationService from "./order-cancellation.service.ts";
 import orderFulfillmentService from "./order-fulfillment.service.ts";
 import orderQueryService, {
@@ -326,12 +327,48 @@ const cancelCustomerOrder = async (
     }
 };
 
+const retryAdminOrderRefund = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const orderIdValue = String(req.params.id ?? "");
+        if (!ObjectId.isValid(orderIdValue)) {
+            throw new OrderServiceError(400, "Invalid order ID.");
+        }
+
+        const result = await authorizeAndExecuteAdminRefundRetry(
+            new ObjectId(orderIdValue),
+        );
+
+        const data = await orderQueryService.getScopedOrderDetail(
+            {
+                id: String(res.locals.user?.id ?? ""),
+                role: String(res.locals.user?.role ?? ""),
+            },
+            orderIdValue,
+        );
+
+        res.status(200).json({
+            success: true,
+            message: result.reconciledExisting
+                ? "Existing Stripe refund reconciled."
+                : "Refund retry processed.",
+            data,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const OrderController = {
     createOrder,
     getMyOrders,
     getManagerOrders,
     updateManagerOrderStatus,
     cancelCustomerOrder,
+    retryAdminOrderRefund,
     getOrderById,
     getPaymentStatus,
     getCheckoutPaymentStatus,

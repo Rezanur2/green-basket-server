@@ -3,6 +3,7 @@ import type { ObjectId } from "mongodb";
 import { client } from "../../config/db.ts";
 import { getStripe } from "../../config/stripe.ts";
 import { orderCollection, type OrderRecord } from "../order/order.model.ts";
+import { OrderServiceError } from "../order/order.service.ts";
 import { paymentCollection } from "../payment/payment.model.ts";
 
 const MAX_REFUND_LIST_PAGES = 20;
@@ -14,6 +15,14 @@ const DEFINITIVE_REFUND_INVALID_CODES = new Set([
     "charge_disputed",
     "parameter_invalid_integer",
     "resource_missing",
+]);
+
+const KNOWN_STRIPE_REFUND_STATUSES = new Set([
+    "succeeded",
+    "pending",
+    "requires_action",
+    "failed",
+    "canceled",
 ]);
 
 type RefundOutcomeStatus = "REFUNDED" | "REFUND_PENDING" | "REFUND_FAILED";
@@ -110,6 +119,12 @@ export async function findExistingStripeRefundForOrder(
                 existingRefundId && refund.id === existingRefundId,
             );
             if (matchesOrderMeta || matchesId) {
+                if (
+                    typeof refund.status !== "string" ||
+                    !KNOWN_STRIPE_REFUND_STATUSES.has(refund.status)
+                ) {
+                    throw new Error("Stripe refund has unexpected status.");
+                }
                 const attempt = verifyStripeRefundForOrder(
                     refund,
                     order,
@@ -134,6 +149,15 @@ export async function findExistingStripeRefundForOrder(
 
     if (!isComplete) {
         throw new Error("Stripe refund lookup exceeded page limit.");
+    }
+
+    if (
+        existingRefundId &&
+        !candidates.some(({ refund }) => refund.id === existingRefundId)
+    ) {
+        throw new Error(
+            "Previously recorded Stripe refund ID could not be verified.",
+        );
     }
 
     const succeeded = candidates.filter(
@@ -319,7 +343,14 @@ export async function reconcileOrExecuteOrderRefund(orderId: ObjectId) {
         return;
     }
 
-    const refundAttempt = refundPayment.refundAttempt ?? 1;
+    const refundAttempt = refundPayment.refundAttempt;
+    if (
+        typeof refundAttempt !== "number" ||
+        !Number.isSafeInteger(refundAttempt) ||
+        refundAttempt < 1
+    ) {
+        return;
+    }
 
     if (refundPayment.status === "REFUNDED") {
         if (order.paymentStatus !== "REFUNDED") {
@@ -400,6 +431,12 @@ export async function reconcileOrExecuteOrderRefund(orderId: ObjectId) {
             refundAttempt,
             refundAttempt,
         );
+        if (
+            typeof createdRefund.status !== "string" ||
+            !KNOWN_STRIPE_REFUND_STATUSES.has(createdRefund.status)
+        ) {
+            return;
+        }
         const mapped = mapStripeRefundStatus(createdRefund.status);
         await persistRefundStatus(
             orderId,
@@ -446,4 +483,191 @@ export async function reconcileOrExecuteOrderRefund(orderId: ObjectId) {
             "Refund request was rejected by payment provider.",
         );
     }
+}
+
+export async function authorizeAndExecuteAdminRefundRetry(
+    orderId: ObjectId,
+): Promise<{ reconciledExisting: boolean }> {
+    const order = (await orderCollection.findOne({
+        _id: orderId,
+    })) as OrderRecord | null;
+
+    if (!order) {
+        throw new OrderServiceError(404, "Order not found.");
+    }
+
+    if (
+        order.paymentMethod !== "STRIPE" ||
+        order.orderStatus !== "CANCELLED" ||
+        order.stockState !== "RESTORED" ||
+        order.paymentStatus !== "REFUND_FAILED"
+    ) {
+        throw new OrderServiceError(
+            409,
+            "Only cancelled Stripe orders in REFUND_FAILED status can be retried.",
+        );
+    }
+
+    const [chargePayment, refundPayment] = await Promise.all([
+        paymentCollection.findOne({ orderId, type: "CHARGE" }),
+        paymentCollection.findOne({ orderId, type: "REFUND" }),
+    ]);
+
+    if (
+        !chargePayment ||
+        chargePayment.provider !== "STRIPE" ||
+        chargePayment.status !== "PAID" ||
+        chargePayment.amountMinor !== order.totalMinor ||
+        chargePayment.currency !== order.currency ||
+        chargePayment.checkoutId !== order.checkoutId ||
+        !chargePayment.customerId.equals(order.customerId) ||
+        !chargePayment.storeId.equals(order.storeId) ||
+        typeof chargePayment.transactionId !== "string" ||
+        !chargePayment.transactionId.trim()
+    ) {
+        throw new OrderServiceError(
+            409,
+            "Paid Stripe charge allocation is missing or inconsistent.",
+        );
+    }
+
+    if (
+        !refundPayment ||
+        !refundPayment._id ||
+        refundPayment.provider !== "STRIPE" ||
+        refundPayment.status !== "REFUND_FAILED" ||
+        refundPayment.amountMinor !== order.totalMinor ||
+        refundPayment.currency !== order.currency ||
+        refundPayment.checkoutId !== order.checkoutId ||
+        !refundPayment.customerId.equals(order.customerId) ||
+        !refundPayment.storeId.equals(order.storeId)
+    ) {
+        throw new OrderServiceError(
+            409,
+            "Refund allocation is not eligible for retry.",
+        );
+    }
+
+    const currentAttempt = refundPayment.refundAttempt;
+    if (
+        typeof currentAttempt !== "number" ||
+        !Number.isSafeInteger(currentAttempt) ||
+        currentAttempt < 1
+    ) {
+        throw new OrderServiceError(
+            409,
+            "Refund attempt counter is invalid.",
+        );
+    }
+
+    const paymentIntentId = chargePayment.transactionId;
+    let existingRefund: Stripe.Refund | null;
+    try {
+        existingRefund = await findExistingStripeRefundForOrder(
+            order,
+            paymentIntentId,
+            currentAttempt,
+            refundPayment.transactionId,
+        );
+    } catch {
+        throw new OrderServiceError(
+            503,
+            "Unable to verify existing Stripe refund state. Please retry later.",
+            "STRIPE_UNAVAILABLE",
+        );
+    }
+
+    if (
+        existingRefund &&
+        (existingRefund.status === "succeeded" ||
+            existingRefund.status === "pending" ||
+            existingRefund.status === "requires_action")
+    ) {
+        const mapped = mapStripeRefundStatus(existingRefund.status);
+        const persisted = await persistRefundStatus(
+            orderId,
+            refundPayment._id,
+            currentAttempt,
+            mapped.paymentStatus,
+            existingRefund.id,
+            mapped.failureReason,
+        );
+        if (!persisted) {
+            throw new OrderServiceError(
+                409,
+                "Refund state was updated concurrently. Please refresh.",
+            );
+        }
+        return { reconciledExisting: true };
+    }
+
+    const nextAttempt = currentAttempt + 1;
+    if (!Number.isSafeInteger(nextAttempt) || nextAttempt < 1) {
+        throw new OrderServiceError(
+            409,
+            "Refund attempt counter overflowed.",
+        );
+    }
+    const now = new Date();
+    const session = client.startSession();
+
+    try {
+        await session.withTransaction(async () => {
+            const paymentUpdate = await paymentCollection.updateOne(
+                {
+                    _id: refundPayment._id,
+                    orderId,
+                    type: "REFUND",
+                    status: "REFUND_FAILED",
+                    refundAttempt: currentAttempt,
+                },
+                {
+                    $set: {
+                        status: "REFUND_PENDING",
+                        refundAttempt: nextAttempt,
+                        refundAttemptStartedAt: now,
+                        failureReason: "",
+                        updatedAt: now,
+                    },
+                },
+                { session },
+            );
+
+            if (paymentUpdate.modifiedCount !== 1) {
+                throw new OrderServiceError(
+                    409,
+                    "Refund retry was processed concurrently. Please refresh.",
+                );
+            }
+
+            const orderUpdate = await orderCollection.updateOne(
+                {
+                    _id: orderId,
+                    orderStatus: "CANCELLED",
+                    stockState: "RESTORED",
+                    paymentMethod: "STRIPE",
+                    paymentStatus: "REFUND_FAILED",
+                },
+                {
+                    $set: {
+                        paymentStatus: "REFUND_PENDING",
+                        updatedAt: now,
+                    },
+                },
+                { session },
+            );
+
+            if (orderUpdate.modifiedCount !== 1) {
+                throw new OrderServiceError(
+                    409,
+                    "Order refund state was updated concurrently. Please refresh.",
+                );
+            }
+        });
+    } finally {
+        await session.endSession();
+    }
+
+    await reconcileOrExecuteOrderRefund(orderId);
+    return { reconciledExisting: false };
 }
