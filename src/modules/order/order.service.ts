@@ -23,8 +23,8 @@ import {
     retrieveExistingCheckoutSession,
     verifyStripeSessionForCheckout,
     type StripeSessionEvidence,
-} from "./stripe-checkout.service.ts";
-import { webhookEventCollection } from "./webhook.model.ts";
+} from "../stripe/stripe-checkout.service.ts";
+import { webhookEventCollection } from "../stripe/webhook.model.ts";
 
 const DELIVERY_FEE_MINOR = 6000;
 

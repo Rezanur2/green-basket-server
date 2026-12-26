@@ -2,8 +2,8 @@ import Stripe from "stripe";
 import { MongoServerError } from "mongodb";
 import { env } from "../../config/env.ts";
 import { getStripe } from "../../config/stripe.ts";
-import { orderCollection } from "./order.model.ts";
-import orderService, { OrderServiceError } from "./order.service.ts";
+import { orderCollection } from "../order/order.model.ts";
+import orderService, { OrderServiceError } from "../order/order.service.ts";
 import {
     buildSessionEvidence,
     retrieveExistingCheckoutSession,

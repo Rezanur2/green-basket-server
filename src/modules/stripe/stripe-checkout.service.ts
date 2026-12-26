@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { env } from "../../config/env.ts";
 import { getStripe } from "../../config/stripe.ts";
-import type { OrderRecord } from "./order.model.ts";
+import type { OrderRecord } from "../order/order.model.ts";
 
 const RESERVATION_TTL_SECONDS = 35 * 60;
 const STRIPE_MIN_EXPIRY_SECONDS = 30 * 60;
