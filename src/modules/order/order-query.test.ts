@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { afterEach, describe, it, mock } from "node:test";
+import { after, afterEach, describe, it, mock } from "node:test";
 import { ObjectId } from "mongodb";
 
 process.env.MONGODB_URI =
@@ -9,7 +9,7 @@ process.env.BETTER_AUTH_SECRET =
     process.env.BETTER_AUTH_SECRET || "test-secret-key-for-unit-tests-only";
 
 const { default: app } = await import("../../app.ts");
-const { db } = await import("../../config/db.ts");
+const { db, disconnectFromMongoDB } = await import("../../config/db.ts");
 const { requireActiveManager, requireAssignedManagerForOrders } = await import(
     "../../middleware/auth.ts"
 );
@@ -105,6 +105,10 @@ function createMockRes() {
 }
 
 describe("S16.1 Scoped Order Read APIs", () => {
+    after(async () => {
+        await disconnectFromMongoDB();
+    });
+
     afterEach(() => {
         mock.restoreAll();
     });
@@ -503,10 +507,14 @@ describe("S16.1 Scoped Order Read APIs", () => {
                 "/api/v1/manager/orders",
             ];
             for (const path of paths) {
-                const response = await fetch(`${baseUrl}${path}`);
+                const response = await fetch(`${baseUrl}${path}`, {
+                    headers: { connection: "close" },
+                });
+                await response.body?.cancel();
                 assert.equal(response.status, 401);
             }
         } finally {
+            server.closeAllConnections();
             await new Promise<void>((resolve, reject) =>
                 server.close((err) => (err ? reject(err) : resolve())),
             );
