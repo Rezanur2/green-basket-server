@@ -4,7 +4,10 @@ import { categoryCollection } from "../category/category.model.ts";
 import { storeCollection } from "../store/store.model.ts";
 import {
     productCollection,
+    type AdminProductListMeta,
+    type AdminProductResponse,
     type CreateProductInput,
+    type LoadAdminProductsQuery,
     type LoadManagerProductsQuery,
     type ManagerProductListMeta,
     type ManagerProductResponse,
@@ -409,6 +412,19 @@ const loadAllProducts = async ({
     return { products, total, offerCount };
 };
 
+function applyStockStateFilter(
+    filter: Filter<Omit<ProductRecord, "_id">>,
+    stockState?: StockAvailability,
+) {
+    if (stockState === "OUT_OF_STOCK") {
+        filter.stock = 0;
+    } else if (stockState === "LOW_STOCK") {
+        filter.stock = { $gte: 1, $lte: 5 };
+    } else if (stockState === "AVAILABLE") {
+        filter.stock = { $gte: 6 };
+    }
+}
+
 const loadManagerProducts = async (
     assignedStoreId: ObjectId,
     query: LoadManagerProductsQuery,
@@ -434,13 +450,7 @@ const loadManagerProducts = async (
         filter.categoryId = new ObjectId(query.categoryId);
     }
 
-    if (query.stockState === "OUT_OF_STOCK") {
-        filter.stock = 0;
-    } else if (query.stockState === "LOW_STOCK") {
-        filter.stock = { $gte: 1, $lte: 5 };
-    } else if (query.stockState === "AVAILABLE") {
-        filter.stock = { $gte: 6 };
-    }
+    applyStockStateFilter(filter, query.stockState);
 
     const skip = (query.page - 1) * query.limit;
     if (!Number.isSafeInteger(skip) || skip < 0 || skip > 500000) {
@@ -841,10 +851,124 @@ const loadProductById = async (
     };
 };
 
+const loadAdminProducts = async (
+    query: LoadAdminProductsQuery,
+): Promise<{
+    products: AdminProductResponse[];
+    meta: AdminProductListMeta;
+}> => {
+    const filter: Filter<Omit<ProductRecord, "_id">> = {};
+
+    if (query.storeId) {
+        if (!ObjectId.isValid(query.storeId)) {
+            throw new ProductServiceError(400, "Invalid storeId filter.");
+        }
+        filter.storeId = new ObjectId(query.storeId);
+    }
+
+    if (query.categoryId) {
+        if (!ObjectId.isValid(query.categoryId)) {
+            throw new ProductServiceError(400, "Invalid categoryId filter.");
+        }
+        filter.categoryId = new ObjectId(query.categoryId);
+    }
+
+    if (typeof query.isDeleted === "boolean") {
+        filter.isDeleted = query.isDeleted;
+    }
+
+    applyStockStateFilter(filter, query.stockState);
+
+    const search = query.search?.trim();
+    if (search) {
+        const pattern = new RegExp(escapeRegex(search), "i");
+        filter.$or = [{ name: pattern }, { description: pattern }];
+    }
+
+    const skip = (query.page - 1) * query.limit;
+    if (!Number.isSafeInteger(skip) || skip < 0 || skip > 500000) {
+        throw new ProductServiceError(400, "Page number is out of range.");
+    }
+
+    const [products, total] = await Promise.all([
+        productCollection
+            .find(filter)
+            .sort({ createdAt: -1, _id: -1 })
+            .skip(skip)
+            .limit(query.limit)
+            .toArray(),
+        productCollection.countDocuments(filter),
+    ]);
+
+    const storeIds = Array.from(
+        new Set(products.map((product) => product.storeId.toString())),
+    ).map((id) => new ObjectId(id));
+    const categoryIds = Array.from(
+        new Set(products.map((product) => product.categoryId.toString())),
+    ).map((id) => new ObjectId(id));
+
+    const [stores, categories] = await Promise.all([
+        storeIds.length > 0
+            ? storeCollection
+                  .find(
+                      { _id: { $in: storeIds } },
+                      { projection: { name: 1, isActive: 1 } },
+                  )
+                  .toArray()
+            : Promise.resolve([]),
+        categoryIds.length > 0
+            ? categoryCollection
+                  .find(
+                      { _id: { $in: categoryIds } },
+                      { projection: { name: 1, isActive: 1 } },
+                  )
+                  .toArray()
+            : Promise.resolve([]),
+    ]);
+
+    const storeMap = new Map<string, { name: string; isActive: boolean }>();
+    for (const store of stores) {
+        storeMap.set(store._id.toString(), {
+            name: store.name,
+            isActive: store.isActive,
+        });
+    }
+
+    const categoryMap = new Map<string, { name: string; isActive: boolean }>();
+    for (const category of categories) {
+        categoryMap.set(category._id.toString(), {
+            name: category.name,
+            isActive: category.isActive,
+        });
+    }
+
+    return {
+        products: products.map((product) => {
+            const store = storeMap.get(product.storeId.toString());
+            const category = categoryMap.get(product.categoryId.toString());
+            return {
+                ...toProductResponse(product as ProductRecord),
+                storeName: store?.name ?? "Unknown store",
+                storeIsActive: store?.isActive ?? false,
+                categoryName: category?.name ?? "Unknown category",
+                categoryIsActive: category?.isActive ?? false,
+                availability: getAvailability(product.stock),
+            };
+        }),
+        meta: {
+            page: query.page,
+            limit: query.limit,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / query.limit)),
+        },
+    };
+};
+
 export default {
     loadAllProducts,
     loadProductById,
     loadManagerProducts,
+    loadAdminProducts,
     createManagerProduct,
     updateManagerProduct,
     softDeleteManagerProduct,

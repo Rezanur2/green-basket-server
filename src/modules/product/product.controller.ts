@@ -14,8 +14,16 @@ const VALID_STOCK_STATES = new Set<StockAvailability>([
 ]);
 
 function parsePositiveInt(value: unknown, defaultValue: number, max?: number) {
-    if (value === undefined || value === "") return defaultValue;
-    const parsed = Number(value);
+    if (value === undefined) return defaultValue;
+    if (typeof value !== "string") {
+        throw new ProductServiceError(400, "Invalid pagination parameter.");
+    }
+    const trimmed = value.trim();
+    if (!trimmed) return defaultValue;
+    if (!/^\d+$/.test(trimmed)) {
+        throw new ProductServiceError(400, "Invalid pagination parameter.");
+    }
+    const parsed = Number(trimmed);
     if (!Number.isSafeInteger(parsed) || parsed < 1) {
         throw new ProductServiceError(400, "Invalid pagination parameter.");
     }
@@ -220,10 +228,108 @@ const deleteProduct = async (req: Request, res: Response, next: NextFunction) =>
     }
 };
 
+const getAdminProducts = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        let storeId: string | undefined;
+        if (req.query.storeId !== undefined) {
+            if (typeof req.query.storeId !== "string") {
+                throw new ProductServiceError(400, "Invalid storeId filter.");
+            }
+            const trimmed = req.query.storeId.trim();
+            if (trimmed && trimmed.toUpperCase() !== "ALL") {
+                storeId = trimmed;
+            }
+        }
+
+        let categoryId: string | undefined;
+        if (req.query.categoryId !== undefined) {
+            if (typeof req.query.categoryId !== "string") {
+                throw new ProductServiceError(400, "Invalid categoryId filter.");
+            }
+            const trimmed = req.query.categoryId.trim();
+            if (trimmed && trimmed.toUpperCase() !== "ALL") {
+                categoryId = trimmed;
+            }
+        }
+
+        let isDeleted: boolean | undefined;
+        if (req.query.isDeleted !== undefined && req.query.isDeleted !== "") {
+            if (typeof req.query.isDeleted !== "string") {
+                throw new ProductServiceError(400, "Invalid isDeleted filter.");
+            }
+            const normalized = req.query.isDeleted.trim().toLowerCase();
+            if (normalized === "true") {
+                isDeleted = true;
+            } else if (normalized === "false") {
+                isDeleted = false;
+            } else if (normalized && normalized !== "all") {
+                throw new ProductServiceError(400, "Invalid isDeleted filter.");
+            }
+        }
+
+        let stockState: StockAvailability | undefined;
+        if (req.query.stockState !== undefined && req.query.stockState !== "") {
+            if (typeof req.query.stockState !== "string") {
+                throw new ProductServiceError(400, "Invalid stockState filter.");
+            }
+            const normalized = req.query.stockState.trim().toUpperCase();
+            if (normalized && normalized !== "ALL") {
+                if (!VALID_STOCK_STATES.has(normalized as StockAvailability)) {
+                    throw new ProductServiceError(400, "Invalid stockState filter.");
+                }
+                stockState = normalized as StockAvailability;
+            }
+        }
+
+        let search: string | undefined;
+        if (req.query.search !== undefined) {
+            if (typeof req.query.search !== "string") {
+                throw new ProductServiceError(400, "Invalid search parameter.");
+            }
+            const trimmed = req.query.search.trim();
+            if (trimmed.length > 100) {
+                throw new ProductServiceError(
+                    400,
+                    "Search query must be 100 characters or fewer.",
+                );
+            }
+            if (trimmed) {
+                search = trimmed;
+            }
+        }
+
+        const page = parsePositiveInt(req.query.page, 1);
+        const limit = parsePositiveInt(req.query.limit, 12, 50);
+
+        const result = await productService.loadAdminProducts({
+            storeId,
+            categoryId,
+            isDeleted,
+            stockState,
+            search,
+            page,
+            limit,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: result.products,
+            meta: result.meta,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const ProductController = {
     getAllProducts,
     getProductById,
     getManagerProducts,
+    getAdminProducts,
     createProduct,
     updateProduct,
     deleteProduct,

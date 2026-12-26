@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  adminProductRouter,
   managerProductRouter,
   productRouter,
 } from '../modules/product/product.route.ts';
@@ -65,6 +66,10 @@ const moduleRoutes = [
   {
     path: '/admin/managers',
     route: managerRouter,
+  },
+  {
+    path: '/admin/products',
+    route: adminProductRouter,
   },
   {
     path: '/admin/stores',

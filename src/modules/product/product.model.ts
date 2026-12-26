@@ -109,5 +109,30 @@ export interface ManagerProductListMeta {
     categories: ManagerProductCategoryOption[];
 }
 
+export interface LoadAdminProductsQuery {
+    storeId?: string;
+    categoryId?: string;
+    isDeleted?: boolean;
+    stockState?: StockAvailability;
+    search?: string;
+    page: number;
+    limit: number;
+}
+
+export interface AdminProductResponse extends ProductResponse {
+    storeName: string;
+    storeIsActive: boolean;
+    categoryName: string;
+    categoryIsActive: boolean;
+    availability: StockAvailability;
+}
+
+export interface AdminProductListMeta {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+}
+
 export const productCollection =
     db.collection<Omit<ProductRecord, "_id">>("products");
