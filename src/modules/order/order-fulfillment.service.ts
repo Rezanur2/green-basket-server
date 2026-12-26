@@ -6,6 +6,7 @@ import {
     type OrderRecord,
     type OrderStatus,
 } from "./order.model.ts";
+import orderCancellationService from "./order-cancellation.service.ts";
 import orderQueryService, {
     VALID_ORDER_STATUSES,
     type OrderDetailActor,
@@ -43,9 +44,16 @@ async function updateManagerOrderStatus(
     const nextStatus = normalizedNext as OrderStatus;
 
     if (nextStatus === "CANCELLED") {
-        throw new OrderServiceError(
-            409,
-            "Order cancellation is not supported on this transition yet.",
+        if (input.codCollected === true) {
+            throw new OrderServiceError(
+                400,
+                "codCollected is only valid when delivering an unpaid COD order.",
+            );
+        }
+        return orderCancellationService.cancelManagerOrder(
+            actor,
+            assignedStoreId,
+            orderIdValue,
         );
     }
 

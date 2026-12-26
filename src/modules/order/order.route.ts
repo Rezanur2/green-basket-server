@@ -29,6 +29,12 @@ orderRouter.get(
 );
 
 orderRouter.post(
+    "/:id/cancel",
+    requireRole("CUSTOMER"),
+    OrderController.cancelCustomerOrder,
+);
+
+orderRouter.post(
     "/:id/reconcile",
     requireRole("CUSTOMER", "ADMIN"),
     OrderController.reconcileOrder,

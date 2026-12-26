@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { ObjectId } from "mongodb";
 import type { CreateOrderInput, OrderStatus } from "./order.model.ts";
+import orderCancellationService from "./order-cancellation.service.ts";
 import orderFulfillmentService from "./order-fulfillment.service.ts";
 import orderQueryService, {
     VALID_ORDER_STATUSES,
@@ -303,11 +304,34 @@ const updateManagerOrderStatus = async (
     }
 };
 
+const cancelCustomerOrder = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const customerId = String(res.locals.user?.id ?? "");
+        const data = await orderCancellationService.cancelCustomerOrder(
+            customerId,
+            String(req.params.id ?? ""),
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Order cancelled successfully.",
+            data,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const OrderController = {
     createOrder,
     getMyOrders,
     getManagerOrders,
     updateManagerOrderStatus,
+    cancelCustomerOrder,
     getOrderById,
     getPaymentStatus,
     getCheckoutPaymentStatus,

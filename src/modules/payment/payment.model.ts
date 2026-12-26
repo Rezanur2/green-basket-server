@@ -9,6 +9,7 @@ export type PaymentStatus =
     | "PENDING"
     | "PAID"
     | "FAILED"
+    | "CANCELLED"
     | "REFUND_PENDING"
     | "REFUNDED"
     | "REFUND_FAILED";

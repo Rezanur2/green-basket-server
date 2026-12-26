@@ -19,6 +19,7 @@ export type OrderPaymentStatus =
     | "UNPAID"
     | "PAID"
     | "FAILED"
+    | "CANCELLED"
     | "REFUND_PENDING"
     | "REFUNDED"
     | "REFUND_FAILED";
