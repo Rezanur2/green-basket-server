@@ -6,6 +6,7 @@ export const userRouter = Router();
 export const meRouter = Router();
 
 meRouter.get("/me", requireAuth, UserController.getMe);
+meRouter.patch("/me", requireAuth, UserController.updateMe);
 
 userRouter.get("/", requireAuth, requireRole("ADMIN"), UserController.getAllUsers);
 userRouter.patch(

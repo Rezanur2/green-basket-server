@@ -132,8 +132,31 @@ const getMe = async (req: Request, res: Response, next: NextFunction) => {
     }
 };
 
+const updateMe = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const userId = String(res.locals.user?.id ?? "");
+        const profile = await userService.updateMyProfile(userId, req.body);
+
+        res.status(200).json({
+            success: true,
+            message: "Profile updated successfully.",
+            data: profile,
+        });
+    } catch (error) {
+        if (error instanceof UserServiceError) {
+            res.status(error.statusCode).json({
+                success: false,
+                message: error.message,
+            });
+            return;
+        }
+        next(error);
+    }
+};
+
 export const UserController = {
     getAllUsers,
     updateUserRole,
     getMe,
+    updateMe,
 };

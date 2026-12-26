@@ -21,10 +21,25 @@ const USER_PROJECTION = {
     name: 1,
     email: 1,
     image: 1,
+    phone: 1,
+    address: 1,
     role: 1,
     managerStatus: 1,
     assignedStoreId: 1,
 } as const;
+
+const PRIVILEGED_PROFILE_FIELDS = new Set([
+    "role",
+    "managerStatus",
+    "assignedStoreId",
+]);
+
+const ALLOWED_PROFILE_FIELDS = new Set([
+    "name",
+    "image",
+    "phone",
+    "address",
+]);
 
 function toPublicUser(user: UserRecord): PublicUser {
     return {
@@ -32,6 +47,8 @@ function toPublicUser(user: UserRecord): PublicUser {
         name: user.name,
         email: user.email,
         image: user.image ?? null,
+        phone: user.phone ?? "",
+        address: user.address ?? "",
         role: user.role ?? "CUSTOMER",
         managerStatus: user.managerStatus ?? null,
         assignedStoreId: user.assignedStoreId
@@ -237,8 +254,143 @@ const getMyProfile = async (userId: string) => {
     };
 };
 
+function isValidHttpUrl(value: string) {
+    try {
+        const parsed = new URL(value);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+        return false;
+    }
+}
+
+const updateMyProfile = async (userId: string, payload: unknown) => {
+    if (!ObjectId.isValid(userId)) {
+        throw new UserServiceError(401, "Unauthorized");
+    }
+
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new UserServiceError(400, "Invalid profile payload.");
+    }
+
+    const input = payload as Record<string, unknown>;
+    const keys = Object.keys(input);
+
+    for (const key of keys) {
+        if (PRIVILEGED_PROFILE_FIELDS.has(key)) {
+            throw new UserServiceError(
+                403,
+                "You cannot modify role, manager status, or assigned store.",
+            );
+        }
+        if (!ALLOWED_PROFILE_FIELDS.has(key)) {
+            throw new UserServiceError(
+                400,
+                `Unsupported profile field: ${key}.`,
+            );
+        }
+    }
+
+    const updateFields: Partial<
+        Pick<UserRecord, "name" | "image" | "phone" | "address">
+    > = {};
+
+    if ("name" in input) {
+        if (typeof input.name !== "string") {
+            throw new UserServiceError(400, "Name must be a string.");
+        }
+        const trimmedName = input.name.trim();
+        if (trimmedName.length < 1 || trimmedName.length > 100) {
+            throw new UserServiceError(
+                400,
+                "Name must be between 1 and 100 characters.",
+            );
+        }
+        updateFields.name = trimmedName;
+    }
+
+    if ("image" in input) {
+        if (input.image === null) {
+            updateFields.image = "";
+        } else if (typeof input.image === "string") {
+            const trimmedImage = input.image.trim();
+            if (trimmedImage === "") {
+                updateFields.image = "";
+            } else {
+                if (trimmedImage.length > 500 || !isValidHttpUrl(trimmedImage)) {
+                    throw new UserServiceError(
+                        400,
+                        "Image must be a valid HTTP or HTTPS URL.",
+                    );
+                }
+                updateFields.image = trimmedImage;
+            }
+        } else {
+            throw new UserServiceError(400, "Image must be a URL string or null.");
+        }
+    }
+
+    if ("phone" in input) {
+        if (input.phone === null) {
+            updateFields.phone = "";
+        } else if (typeof input.phone === "string") {
+            const trimmedPhone = input.phone.trim();
+            if (trimmedPhone.length > 30) {
+                throw new UserServiceError(
+                    400,
+                    "Phone must be 30 characters or fewer.",
+                );
+            }
+            updateFields.phone = trimmedPhone;
+        } else {
+            throw new UserServiceError(400, "Phone must be a string or null.");
+        }
+    }
+
+    if ("address" in input) {
+        if (input.address === null) {
+            updateFields.address = "";
+        } else if (typeof input.address === "string") {
+            const trimmedAddress = input.address.trim();
+            if (trimmedAddress.length > 300) {
+                throw new UserServiceError(
+                    400,
+                    "Address must be 300 characters or fewer.",
+                );
+            }
+            updateFields.address = trimmedAddress;
+        } else {
+            throw new UserServiceError(400, "Address must be a string or null.");
+        }
+    }
+
+    if (Object.keys(updateFields).length === 0) {
+        throw new UserServiceError(
+            400,
+            "At least one profile field is required.",
+        );
+    }
+
+    const updatedUser = await userCollection.findOneAndUpdate(
+        { _id: new ObjectId(userId) },
+        {
+            $set: {
+                ...updateFields,
+                updatedAt: new Date(),
+            },
+        },
+        { returnDocument: "after", projection: USER_PROJECTION },
+    );
+
+    if (!updatedUser) {
+        throw new UserServiceError(404, "User not found.");
+    }
+
+    return getMyProfile(userId);
+};
+
 export default {
     loadAllUsers,
     updateUserRole,
     getMyProfile,
+    updateMyProfile,
 };

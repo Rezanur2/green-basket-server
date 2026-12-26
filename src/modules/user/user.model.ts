@@ -9,6 +9,8 @@ export interface UserRecord {
     name: string;
     email: string;
     image?: string | null;
+    phone?: string | null;
+    address?: string | null;
     role?: UserRole;
     managerStatus?: ManagerStatus;
     assignedStoreId?: ObjectId | string | null;
@@ -21,6 +23,8 @@ export interface PublicUser {
     name: string;
     email: string;
     image: string | null;
+    phone: string;
+    address: string;
     role: UserRole;
     managerStatus: ManagerStatus;
     assignedStoreId: string | null;
