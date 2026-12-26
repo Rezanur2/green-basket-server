@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { ObjectId } from "mongodb";
 import type { CreateOrderInput, OrderStatus } from "./order.model.ts";
+import orderFulfillmentService from "./order-fulfillment.service.ts";
 import orderQueryService, {
     VALID_ORDER_STATUSES,
 } from "./order-query.service.ts";
@@ -240,10 +241,73 @@ const getOrderById = async (
     }
 };
 
+const updateManagerOrderStatus = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const assignedStoreId = res.locals.assignedStoreId as
+            | ObjectId
+            | undefined;
+        if (!assignedStoreId) {
+            throw new OrderServiceError(
+                403,
+                "No store is assigned to your account.",
+            );
+        }
+
+        const body = req.body;
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new OrderServiceError(400, "Invalid request body.");
+        }
+
+        const { nextStatus, codCollected } = body as {
+            nextStatus?: unknown;
+            codCollected?: unknown;
+        };
+
+        if (typeof nextStatus !== "string" || !nextStatus.trim()) {
+            throw new OrderServiceError(400, "nextStatus is required.");
+        }
+
+        if (codCollected !== undefined && typeof codCollected !== "boolean") {
+            throw new OrderServiceError(
+                400,
+                "codCollected must be a boolean.",
+            );
+        }
+
+        const data = await orderFulfillmentService.updateManagerOrderStatus(
+            {
+                id: String(res.locals.user?.id ?? ""),
+                role: String(res.locals.user?.role ?? ""),
+                managerStatus: res.locals.user?.managerStatus ?? null,
+                assignedStoreId,
+            },
+            assignedStoreId,
+            String(req.params.id ?? ""),
+            {
+                nextStatus,
+                codCollected,
+            },
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Order status updated successfully.",
+            data,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const OrderController = {
     createOrder,
     getMyOrders,
     getManagerOrders,
+    updateManagerOrderStatus,
     getOrderById,
     getPaymentStatus,
     getCheckoutPaymentStatus,

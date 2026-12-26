@@ -10,3 +10,4 @@ export const managerOrderRouter = Router();
 managerOrderRouter.use(requireAuth, requireAssignedManagerForOrders);
 
 managerOrderRouter.get("/", OrderController.getManagerOrders);
+managerOrderRouter.patch("/:id/status", OrderController.updateManagerOrderStatus);
